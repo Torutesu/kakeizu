@@ -122,11 +122,10 @@ export async function preprocessPart(
       mimeType: part.mimeType,
       applied,
     }
-  } catch (error) {
+  } catch {
     // 前処理は補助。壊れた画像や未対応の形式でも、元のまま読み取りへ進める
     console.warn(
-      '戸籍解析の前処理に失敗したため、元の画像をそのまま使います:',
-      error instanceof Error ? error.message : String(error)
+      '戸籍解析の前処理に失敗したため、元の画像をそのまま使います'
     )
     return { ...part, applied: [] }
   }

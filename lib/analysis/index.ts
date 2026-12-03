@@ -11,6 +11,7 @@ import { resolveProviderChain, resolveOverrideCandidate, resolveCrossCheckCandid
 import { kosekiResultSchema } from './schema'
 import { sanitizeFamilyTreeData } from './sanitize'
 import { checkDataPolicy } from './dataPolicy'
+import { analysisErrorCategory } from './errorCategory'
 import { isBundledSample } from './sampleOnly'
 import { preprocessParts, resolvePreprocessMode } from './preprocess'
 import { compareExtractions, summarizeIssues, CrossCheckIssue } from './ensemble'
@@ -83,7 +84,7 @@ function startCrossCheck(
       return sanitizeFamilyTreeData(parsed.data as FamilyTreeData)
     })
     .catch(error => {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = analysisErrorCategory(error)
       console.warn(
         `戸籍解析の照合に失敗しました（解析結果は有効です）: ${candidate.provider}/${candidate.model}`,
         message
@@ -202,7 +203,7 @@ export async function runKosekiAnalysis(
         usage,
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = analysisErrorCategory(error)
       errors.push(`${candidate.provider}/${candidate.model}: ${message}`)
       console.warn(`戸籍解析: ${candidate.provider}/${candidate.model} が失敗、次の候補を試します`, message)
     }

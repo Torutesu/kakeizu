@@ -13,6 +13,8 @@
 // ============================================================================
 
 import fs from 'fs'
+import { assertBenchmarkDataPolicy } from './dataPolicy'
+import { analysisErrorCategory } from '../../lib/analysis/errorCategory'
 import path from 'path'
 import { geminiProvider } from '../../lib/analysis/providers/gemini'
 import { anthropicProvider } from '../../lib/analysis/providers/anthropic'
@@ -206,6 +208,8 @@ async function main() {
   for (const file of files) {
     const mimeType = MIME_BY_EXT[path.extname(file).toLowerCase()]
     const rawBase64 = fs.readFileSync(file).toString('base64')
+    // 画像化すると見本のハッシュが変わるため、必ず原本を送信前に検査する。
+    assertBenchmarkDataPolicy({ parts: [{ base64Data: rawBase64, mimeType }] }, process.env)
     // 本番と同じ前処理を通す。off / basic / enhanced を切り替えて効果を実測する
     const parts = await preprocessParts([{ base64Data: rawBase64, mimeType }], preprocess, pdfPreprocess)
     const applied = parts.flatMap(part => part.applied)
@@ -252,7 +256,7 @@ async function main() {
           (result.score ? ` F1=${formatPercent(result.score.f1)}` : ''))
       } catch (error) {
         const durationSeconds = (Date.now() - startedAt) / 1000
-        const message = error instanceof Error ? error.message : String(error)
+        const message = analysisErrorCategory(error)
         results.push({
           file: path.basename(file),
           candidate: label,
@@ -386,6 +390,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error('ベンチマーク実行エラー:', error)
+  console.error('ベンチマーク実行を中断しました（送信条件・入力・設定を確認してください）:', analysisErrorCategory(error))
   process.exit(1)
 })

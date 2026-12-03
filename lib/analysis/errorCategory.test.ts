@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest'
+import { analysisErrorCategory } from './errorCategory'
+import { analysisUserMessage } from './userMessage'
+
+describe('機微情報を除いたエラー分類', () => {
+  it.each([
+    ['MAX_TOKENS 私的な入力', 'MAX_TOKENS', '不完全な結果'],
+    ['429 私的な入力', 'RATE_LIMIT', '利用上限'],
+    ['503 私的な入力', 'UNAVAILABLE', '混み合っています'],
+    ['timed out 私的な入力', 'TIMEOUT', '時間内'],
+    ['私的な入力', 'PROVIDER_ERROR', 'AIで読み取れませんでした'],
+  ])('分類後も利用者への案内が失われない: %s', (input, category, hint) => {
+    expect(analysisErrorCategory(new Error(input))).toBe(category)
+    expect(analysisUserMessage(`すべての解析プロバイダが失敗しました: ${category}`)).toContain(hint)
+  })
+  it('非Errorや中断例外の本文を返さない', () => {
+    expect(analysisErrorCategory({ detail: '私的な入力' })).toBe('PROVIDER_ERROR')
+    const abort = new Error('私的な入力')
+    abort.name = 'AbortError'
+    expect(analysisErrorCategory(abort)).toBe('TIMEOUT')
+  })
+})
