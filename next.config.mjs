@@ -1,3 +1,9 @@
+import { realpathSync } from 'node:fs'
+import path from 'node:path'
+
+// pnpmのリンク配下を直接含めるとVercelが梱包を拒否するため、実体を指定する。
+const pdfJsRoot = path.relative(process.cwd(), realpathSync('node_modules/pdfjs-dist')).split(path.sep).join('/')
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   images: {
@@ -6,7 +12,7 @@ const nextConfig = {
   // 読み取り前の画像処理に使うネイティブモジュール。バンドルせず実行時に読み込む
   serverExternalPackages: ['sharp', 'pdfjs-dist', '@napi-rs/canvas'],
   outputFileTracingIncludes: {
-    '/api/analyze-koseki': ['./node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm,legacy/build}/**/*', './node_modules/@napi-rs/canvas*/**/*'],
+    '/api/analyze-koseki': [`${pdfJsRoot}/{cmaps,standard_fonts,wasm,legacy/build}/**/*`],
   },
   // 戸籍という機微情報を扱うため、防御的なセキュリティヘッダーを全レスポンスに付与する
   async headers() {

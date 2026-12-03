@@ -1187,3 +1187,9 @@ Codex が確認用の環境で通した結果（[HANDS_ON_RESULT_2026-10-20.md](
 - `data_collection=deny` / `zdr=true` を指定。ただしGoogleのSafety Retentionは完全な無保持ではない。学習不使用の本番確認フラグを有効にする根拠にはしない。
 - 終了理由がstopでない回答とスキーマ不適合は不採用。HTTP・JSON例外の本文を返さず、失敗時の自動再試行もしない。
 - 見本以外の拒否、任意モデルの拒否、送信先とPDF処理、未完了回答の拒否、例外本文の非露出をテストする。
+
+### G-104: PDF前処理を含む公開パッケージが拒否される（2026-12-04）
+
+- G-100追加後の初回公開で、Next.jsのビルドは成功するがVercelがServerless Functionのsymlinked directoriesを理由に梱包を拒否した。
+- PDF補助ファイルの明示的なトレース指定がpnpmのシンボリックリンク配下を指し、同じ依存の実体パスと混在していた。`realpathSync`で解決したpdfjs-distの実体を含める。canvasの実行コードとOS用バイナリは自動トレースに任せる。
+- PDFのページ数・サイズ制限や原本への戻し方は変更しない。ローカルbuildの成功とVercelの梱包成功は別の確認として扱う。
