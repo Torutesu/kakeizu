@@ -162,6 +162,7 @@ export function mergeFamilyTreeData(
     }
   }
 
+  const pending: PersonData[] = []
   incoming.people.forEach(incomingPerson => {
     // ルール1: ID一致
     const byIdMatch = byId.get(incomingPerson.id)
@@ -187,14 +188,43 @@ export function mergeFamilyTreeData(
       return
     }
 
-    // 新規人物として追加
+    pending.push(incomingPerson)
+  })
+
+  // 旧姓の人は配偶者の同定が済んでから調べる。入力配列の順番では結果を変えない。
+  // 同名だけでは統合せず、確定した配偶者と年月日まで一致する婚姻を根拠にする。
+  const surnameCandidates = (person: PersonData) => existing.people.filter(candidate => {
+    if (!person.name.given_name?.trim() || person.name.given_name.trim() !== candidate.name.given_name?.trim()) return false
+    if (person.name.surname === candidate.name.surname) return false
+    if (person.sex && candidate.sex && person.sex !== candidate.sex) return false
+    for (const field of ['birth', 'death'] as const) {
+      const a = person[field]?.date, b = candidate[field]?.date
+      if (a && b && a !== b) return false
+    }
+    return incoming.families.some(f => {
+      const date = f.marriage_date?.date
+      if (f.parents.length !== 2 || !f.parents.includes(person.id) || !date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+      const partner = idMap.get(f.parents.find(id => id !== person.id)!)
+      if (!partner || partner === candidate.id) return false
+      return existing.families.some(e => e.parents.length === 2 && e.parents.includes(candidate.id) && e.parents.includes(partner) && e.marriage_date?.date === date && e.relation_type === f.relation_type)
+    })
+  })
+  const matches = new Map(pending.map(p => [p.id, surnameCandidates(p)]))
+  const claimed = new Set(idMap.values())
+  pending.forEach(incomingPerson => {
+    const candidates = matches.get(incomingPerson.id)!
+    const target = candidates.length === 1 ? candidates[0] : undefined
+    // 同じ既存人物に複数の候補が対応するときも断定しない。
+    const unique = target && !claimed.has(target.id) && [...matches.values()].filter(list => list.some(p => p.id === target.id)).length === 1
+    if (target && unique) {
+      replaceInPlace(target, fillPerson(byId.get(target.id)!, incomingPerson))
+      idMap.set(incomingPerson.id, target.id)
+      mergedPersonCount++
+      return
+    }
     const added = { ...incomingPerson }
     people.push(added)
     byId.set(added.id, added)
-    const key = nameKey(added)
-    const list = byName.get(key)
-    if (list) list.push(added)
-    else byName.set(key, [added])
     idMap.set(incomingPerson.id, added.id)
     addedPersonCount++
   })

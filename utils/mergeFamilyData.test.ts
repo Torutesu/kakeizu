@@ -426,3 +426,32 @@ describe('別の戸籍で同じ家族IDが再利用された場合', () => {
     expect(new Set(data.families.map(f => f.id)).size).toBe(2)
   })
 })
+
+describe('旧姓と配偶者・婚姻日による名寄せ', () => {
+  const spouse = makePerson({ id: 'taro', name: { surname: '甲野', given_name: '太郎' } })
+  const wife = makePerson({ id: 'haruko', sex: 'female', name: { surname: '甲野', given_name: '春子' }, birth: { date: '1930-01-20', original_date: null, place: null }, source_file_ids: ['a'] })
+  const old = makePerson({ id: 'old', sex: 'female', name: { surname: '乙野', given_name: '春子' }, source_file_ids: ['b'] })
+  const family = (id: string, wifeId: string) => makeFamily({ id, parents: ['taro', wifeId], marriage_date: { date: '1955-06-01', original_date: null } })
+  const a: FamilyTreeData = { people: [spouse, wife], families: [family('a', wife.id)] }
+  const b: FamilyTreeData = { people: [old, spouse], families: [family('b', old.id)], registries: [{ id: 'r', member_ids: ['old'], registry_type: null, registered_domicile: null, head_of_family: null }] }
+  it('配列順に依存せず旧姓を統合し、家族・戸籍の参照と出典を維持する', () => {
+    const result = mergeFamilyTreeData(a, b).data
+    expect(result.people).toHaveLength(2)
+    expect(result.families).toHaveLength(1)
+    expect(result.registries![0].member_ids).toEqual(['haruko'])
+    expect(result.people.find(p => p.id === 'haruko')!.source_file_ids).toEqual(['a', 'b'])
+    expect(mergeFamilyTreeData(b, a).data.people).toHaveLength(2)
+  })
+  it.each(['birth', 'sex', 'marriage', 'spouse', 'ambiguous'] as const)('%sに矛盾・曖昧さがあれば統合しない', kind => {
+    const input = structuredClone(b)
+    if (kind === 'birth') input.people[0].birth.date = '1930-02-20'
+    if (kind === 'sex') input.people[0].sex = 'male'
+    if (kind === 'marriage') input.families[0].marriage_date.date = null
+    if (kind === 'spouse') input.families[0].parents[0] = 'other'
+    if (kind === 'ambiguous') {
+      input.people.push({ ...old, id: 'old2' })
+      input.families.push(family('c', 'old2'))
+    }
+    expect(mergeFamilyTreeData(a, input).data.people.filter(p => p.name.given_name === '春子')).toHaveLength(kind === 'ambiguous' ? 3 : 2)
+  })
+})

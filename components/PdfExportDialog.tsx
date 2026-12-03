@@ -138,7 +138,7 @@ export function PdfExportDialog({
         <DialogHeader>
           <DialogTitle>PDFとして書き出す</DialogTitle>
           <DialogDescription>
-            用紙と収め方を選ぶと、書き出す前に結果を確認できます。
+            文字の大きさを保つ分割出力が標準です。1枚に収める場合は縮小されます。
           </DialogDescription>
         </DialogHeader>
 

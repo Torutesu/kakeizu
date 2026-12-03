@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 
 // ============================================================================
 // 家系図エディタのE2E。
@@ -195,6 +196,19 @@ test.describe('PDF書き出しの設定', () => {
     await expect(page.getByTestId('pdf-plan')).toBeVisible()
   })
 
+  test('初期設定は等倍で、実際のPDFを圧縮して書き出せる', async ({ page }) => {
+    await expect(page.getByTestId('mode-tile')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('scale-1')).toHaveAttribute('aria-pressed', 'true')
+    const download = page.waitForEvent('download')
+    await page.getByTestId('confirm-export').click()
+    const file = await download
+    const bytes = await readFile((await file.path())!)
+    expect(bytes.subarray(0, 5).toString()).toBe('%PDF-')
+    expect(bytes.length).toBeGreaterThan(10_000)
+    expect(bytes.length).toBeLessThan(1_000_000)
+    expect(bytes.toString('latin1')).toContain('/FlateDecode')
+  })
+
   // 従来はA4 1ページ固定で、大きい家系図は文字が読めなくなっていた（G-08）
   test('A4に1枚で収めると小さすぎる旨が警告される', async ({ page }) => {
     await page.getByTestId('paper-a4').click()
@@ -210,6 +224,7 @@ test.describe('PDF書き出しの設定', () => {
   })
 
   test('用紙を大きくすると倍率が上がる', async ({ page }) => {
+    await page.getByTestId('mode-fit').click()
     await page.getByTestId('paper-a4').click()
     const a4 = await page.getByTestId('pdf-plan').textContent()
     await page.getByTestId('paper-a2').click()

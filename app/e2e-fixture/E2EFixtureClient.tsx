@@ -215,7 +215,9 @@ export function E2EFixtureClient() {
         onOpenChange={setIsPdfOpen}
         contentSize={contentSize}
         onExport={async options => {
-          // 実際のPDF生成はブラウザのCanvasに依存するため、E2Eでは選択内容の伝達だけを確かめる
+          // 容量や壊れた画像を見逃さないよう、実際のCanvas→PDF出力も通す。
+          const { exportTreePdf } = await import('@/utils/exportPdf')
+          await exportTreePdf(initial.persons, initial.families, '架空の確認用家系図', 'e2e-tree', options)
           setExported(`${options.paperSize}/${options.orientation}/${options.mode}`)
         }}
       />

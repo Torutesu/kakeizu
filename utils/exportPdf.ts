@@ -304,6 +304,8 @@ export async function exportTreePdf(
     orientation: plan.orientation,
     unit: 'pt',
     format: options.paperSize,
+    // PNGを非圧縮RGBとして埋め込むと数十MBになる。文字を劣化させず圧縮する。
+    compress: true,
   })
   const margin = Math.max(0, options.margin)
 

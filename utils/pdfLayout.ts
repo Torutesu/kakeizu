@@ -33,7 +33,8 @@ export interface PdfExportOptions {
 export const DEFAULT_PDF_OPTIONS: PdfExportOptions = {
   paperSize: 'a3',
   orientation: 'auto',
-  mode: 'fit',
+  // 最初から読める大きさを保つ。1枚への縮小は利用者が明示的に選ぶ。
+  mode: 'tile',
   tileScale: 1,
   margin: 24,
 }
