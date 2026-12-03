@@ -27,7 +27,9 @@ export async function GET() {
     supabaseConfigured: Boolean(
       process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     ),
+    sampleModel: process.env.AI_SAMPLE_ONLY === 'true' ? (process.env.OPENROUTER_SAMPLE_MODEL || 'gemini-3-flash-preview') : null,
     analysisProviders: {
+      openrouter: Boolean(process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_SAMPLE_MODEL),
       gemini: Boolean(process.env.GEMINI_API_KEY),
       anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
       openai: Boolean(process.env.OPENAI_API_KEY),

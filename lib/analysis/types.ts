@@ -41,7 +41,7 @@ export interface AnalysisSuccess {
   success: true
   data: FamilyTreeData
   /** 実際に解析に使われたプロバイダとモデル（監査・デバッグ用） */
-  provider: AnalysisProviderName
+  provider: AnalysisProviderName | 'openrouter'
   model: string
   /** トークン消費量（プロバイダが返さない場合はnull） */
   usage: TokenUsage | null

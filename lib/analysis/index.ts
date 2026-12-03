@@ -13,6 +13,7 @@ import { sanitizeFamilyTreeData } from './sanitize'
 import { checkDataPolicy } from './dataPolicy'
 import { analysisErrorCategory } from './errorCategory'
 import { isBundledSample } from './sampleOnly'
+import { runOpenRouterSample } from './openrouterSample'
 import { preprocessParts, resolvePreprocessMode } from './preprocess'
 import { compareExtractions, summarizeIssues, CrossCheckIssue } from './ensemble'
 import { geminiProvider } from './providers/gemini'
@@ -115,6 +116,9 @@ export async function runKosekiAnalysis(
   if (!policy.ok) {
     return { success: false, error: policy.error ?? 'データ利用ポリシーが未確認です' }
   }
+
+  // サーバー側で選んだ見本モデルだけを使う。失敗時も通常チェーンへ逃がさない。
+  if (process.env.OPENROUTER_SAMPLE_MODEL) return runOpenRouterSample(input)
 
   if (sampleOnly) {
     // 無料モデルの確認中に、有料モデルへのフォールバックや照合を起動しない。
