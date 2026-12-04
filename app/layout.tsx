@@ -1,8 +1,8 @@
 import type { Metadata } from 'next'
 import { GeistSans } from 'geist/font/sans'
-import { Noto_Sans_JP } from 'next/font/google'
+import localFont from 'next/font/local'
 
-const notoSans = Noto_Sans_JP({ subsets: ['latin'], weight: ['400', '500', '700'], display: 'swap', variable: '--font-japanese' })
+const notoSans = localFont({ src: './fonts/NotoSansJP-Variable.woff2', weight: '100 900', display: 'swap', variable: '--font-japanese' })
 import { Toaster } from '@/components/ui/sonner'
 import './globals.css'
 
