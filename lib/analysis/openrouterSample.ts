@@ -46,7 +46,7 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(240_000),
+      signal: AbortSignal.timeout(720_000),
       body: JSON.stringify({
         model,
         stream: false,

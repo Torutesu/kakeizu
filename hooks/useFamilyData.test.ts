@@ -704,3 +704,15 @@ describe('保存を並べて送らない', () => {
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'))
   })
 })
+
+it('原本照合で日付の指摘を確認済みにでき、Undoで戻せる', async () => {
+  const issue = { severity: 'warning' as const, code: 'source_date_conflict', message: '架空の原本で日付が不一致', personIds: ['p1'] }
+  mockedLoad.mockResolvedValue({ data: { people: [], families: [], crossCheckIssues: [issue] }, version: 1 })
+  const result = await setupHook()
+  expect(result.current.issues).toContainEqual(issue)
+  act(() => result.current.confirmSourceIssue(issue))
+  expect(result.current.issues).not.toContainEqual(issue)
+  expect(result.current.exportFamilyTreeData().crossCheckIssues ?? []).toEqual([])
+  act(() => result.current.undo())
+  expect(result.current.issues).toContainEqual(issue)
+})

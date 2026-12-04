@@ -5,6 +5,8 @@ import {
   RegistryData,
   UnreadableField,
 } from './familyDataProcessor'
+import type { ConsistencyIssue } from './consistency'
+import { canonicalJson } from './mergeTreeChanges'
 import { extractYear } from './age'
 
 // ============================================================================
@@ -238,6 +240,7 @@ export function mergeFamilyTreeData(
   const familyByKey = new Map(families.map(f => [familyKey(f), f]))
   const familyById = new Map(families.map(f => [f.id, f]))
 
+  const dateIssues: ConsistencyIssue[] = []
   incoming.families.forEach(incomingFamily => {
     const remapped: FamilyData = {
       ...incomingFamily,
@@ -249,6 +252,11 @@ export function mergeFamilyTreeData(
     // AIの家族IDは書類ごとの連番になり得る。同じIDでも親が違えば別家族。
     const target = familyByKey.get(familyKey(remapped))
     if (target) {
+      for (const [field, label] of [['marriage_date', '婚姻日'], ['divorce_date', '離婚日']] as const) {
+        const a = target[field]?.date, b = remapped[field]?.date
+        if (a && b && a !== b) dateIssues.push({ severity: 'warning', code: 'source_date_conflict',
+          personIds: [...target.parents], message: `${label}が書類間で食い違います（保存済み: ${a} / 今回: ${b}）。出典を照合してください。` })
+      }
       // 子は和集合、日付は既存優先で補完
       target.children = [...new Set([...target.children, ...remapped.children])]
       target.marriage_date = {
@@ -321,11 +329,21 @@ export function mergeFamilyTreeData(
 
   // 2モデル照合の食い違いは両側から引き継ぐ。
   // 取り込み側のpersonIdsは名寄せでidが変わりうるため、マージ後のidに読み替える。
+  // 既存値を守るだけでは、別の原本との食い違いが消える。候補値を指摘として残す。
+  for (const candidate of incoming.people) {
+    const kept = existing.people.find(p => p.id === idMap.get(candidate.id))
+    if (!kept) continue
+    for (const [field, label] of [['birth', '生年月日'], ['death', '没年月日']] as const) {
+      const a = kept[field]?.date, b = candidate[field]?.date
+      if (a && b && a !== b) dateIssues.push({ severity: 'warning', code: 'source_date_conflict',
+        personIds: [kept.id], message: `${label}が書類間で食い違います（保存済み: ${a} / 今回: ${b}）。出典を照合してください。` })
+    }
+  }
   const remappedIncomingIssues = (incoming.crossCheckIssues ?? []).map(issue => ({
     ...issue,
     personIds: issue.personIds.map(id => idMap.get(id) ?? id),
   }))
-  const crossCheckIssues = [...(existing.crossCheckIssues ?? []), ...remappedIncomingIssues]
+  const crossCheckIssues = [...new Map([...(existing.crossCheckIssues ?? []), ...remappedIncomingIssues, ...dateIssues].map(issue => [canonicalJson(issue), issue])).values()]
 
   return {
     data: {

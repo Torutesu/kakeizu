@@ -36,7 +36,7 @@ function toPlannedFile(item: QueuedFile): PlannedFile {
 // 20MB。ストレージのバケット設定・APIルート側と揃えること
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024
 
-type FileStatus = 'waiting' | 'uploading' | 'analyzing' | 'success' | 'failed'
+type FileStatus = 'waiting' | 'uploaded' | 'uploading' | 'analyzing' | 'success' | 'failed'
 
 interface QueuedFile {
   file: File
@@ -51,6 +51,7 @@ interface QueuedFile {
 
 const STATUS_LABELS: Record<FileStatus, string> = {
   waiting: '待機中',
+  uploaded: '保存済み・解析待ち',
   uploading: 'アップロード中...',
   analyzing: '解析中...',
   success: '完了',
@@ -150,7 +151,7 @@ export function KosekiUploadDialog({
    * @param indexes その1通に属する全ファイル。ページ番号はこの並びで決まる
    *                （未処理分だけで数えると、一部をやり直したときに番号がずれる）
    */
-  const processDocument = useCallback(async (indexes: number[], queueSnapshot: QueuedFile[]) => {
+  const processDocument = useCallback(async (indexes: number[], queueSnapshot: QueuedFile[], uploadOnly = false) => {
     // すでにアップロード済みのページがあれば、その束に続きを入れる（束が割れないようにする）
     const documentGroupId =
       indexes.map(index => queueSnapshot[index].documentGroupId).find(Boolean) ??
@@ -180,6 +181,10 @@ export function KosekiUploadDialog({
         if (firstFileId === null) firstFileId = uploaded.id
       }
       onFilesChanged()
+      if (uploadOnly) {
+        indexes.forEach(index => updateQueueItem(index, { status: 'uploaded' }))
+        return true
+      }
 
       indexes.forEach(index => updateQueueItem(index, { status: 'analyzing' }))
       // 束のどのファイルを指定しても、サーバー側が束ごとまとめて解析する
@@ -198,6 +203,7 @@ export function KosekiUploadDialog({
     } catch (error) {
       const message = error instanceof Error ? error.message : '処理中にエラーが発生しました'
       indexes.forEach(index => updateQueueItem(index, { status: 'failed', error: message }))
+      return false
     }
   }, [orgId, projectId, onDataExtracted, onFilesChanged])
 
@@ -207,7 +213,14 @@ export function KosekiUploadDialog({
 
     // 進行中に書き換えるため、stateの配列そのものではなく複製を使う
     const snapshot = queue.map(item => ({ ...item }))
-    for (const indexes of planDocuments(snapshot.map(toPlannedFile))) {
+    // 解析待ちの間にタブを閉じても、後続の原本が端末だけに残らないよう先に保存する。
+    const documents = planDocuments(snapshot.map(toPlannedFile))
+    const uploaded: number[][] = []
+    for (const indexes of documents) {
+      if (indexes.every(index => snapshot[index].status === 'success')) continue
+      if (await processDocument(indexes, snapshot, true)) uploaded.push(indexes)
+    }
+    for (const indexes of uploaded) {
       // 1通すべてが済んでいれば飛ばす。1枚でも残っていれば、
       // **その1通の全ファイルを渡す**（束のidとページ番号を通しで決めるため）
       if (indexes.every(index => snapshot[index].status === 'success')) continue
@@ -245,7 +258,7 @@ export function KosekiUploadDialog({
             ファイルは案件に紐づけて保存され、解析のため外部AIへ送信されます。
             OpenRouterを利用する構成では、OpenRouterを経由してGoogle VertexのGeminiへ送信します。
             学習不使用の条件を確認した経路を使用しますが、安全監視目的で保持される場合があります。
-            読み取り結果は必ず原文と照合してください。
+            読み取り結果は下書きです。必ず原文と照合してください。アップロード後は戸籍一覧から再開できます。
           </DialogDescription>
         </DialogHeader>
 
@@ -388,7 +401,7 @@ export function KosekiUploadDialog({
             <Alert className="border-blue-200 bg-secondary">
               <Loader2 className="h-4 w-4 animate-spin text-primary" />
               <AlertDescription className="text-blue-800 text-sm">
-                順番に処理しています。枚数によっては1通あたり1〜2分かかることがあります。
+                全ファイルを先に保存し、順番に解析しています。1通に数分〜12分程度かかる場合があります。中断した場合は戸籍一覧から再開できます。
               </AlertDescription>
             </Alert>
           )}
@@ -413,6 +426,7 @@ export function KosekiUploadDialog({
               {isDone ? '閉じる' : 'キャンセル'}
             </Button>
             <Button
+              data-process-koseki
               onClick={handleProcess}
               disabled={
                 queue.length === 0 ||

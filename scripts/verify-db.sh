@@ -90,6 +90,7 @@ run -f "$ROOT/supabase/tests/01_seed.sql"
 
 echo "▶ アクセス制御を検証します"
 psql "$DATABASE_URL" -f "$ROOT/supabase/tests/02_rls.sql"
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/03_analysis_jobs.sql"
 
 echo "▶ setup_all.sql を単体で適用できるか確認します"
 # 個別のマイグレーションが通っても、結合したファイルが通るとは限らない

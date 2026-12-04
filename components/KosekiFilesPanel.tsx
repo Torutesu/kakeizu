@@ -27,7 +27,8 @@ import { FamilyTreeData } from '../utils/familyDataProcessor'
 // 再解析で選べるモデル（既定チェーン＋各プロバイダの推奨モデル）。
 // モデル選定の根拠と比較手順は docs/MODEL_RESEARCH.md / docs/BENCHMARK_GUIDE.md を参照。
 const REANALYZE_CHOICES: Array<{ label: string; options?: AnalyzeOptions }> = [
-  { label: '既定（自動選択）' },
+  { label: '続きから取り込む（保存済み結果を優先）' },
+  { label: '既定モデルで新しく解析（再課金）', options: { force: true } },
   { label: 'Gemini 3.1 Pro', options: { provider: 'gemini' } },
   { label: 'Claude Opus 5', options: { provider: 'anthropic' } },
   { label: 'GPT-5.2', options: { provider: 'openai' } },
@@ -65,6 +66,7 @@ export function KosekiFilesPanel({
   onDataExtracted,
 }: KosekiFilesPanelProps) {
   const [busyFileId, setBusyFileId] = useState<string | null>(null)
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; failed: number } | null>(null)
   const { confirm, confirmDialog } = useConfirm()
 
   const handleDownload = async (file: KosekiFile) => {
@@ -86,7 +88,7 @@ export function KosekiFilesPanel({
       await onRefresh()
       if (result.success && result.data) {
         onDataExtracted(result.data)
-        toast.success(`再解析しました（${result.data.people.length}人）`)
+        toast.success(`取り込みました（${result.data.people.length}人）`)
       } else {
         toast.error(result.error ?? '再解析に失敗しました')
       }
@@ -95,6 +97,30 @@ export function KosekiFilesPanel({
     } finally {
       setBusyFileId(null)
     }
+  }
+
+  const handleResumeAll = async () => {
+    const groups = [...new Map(files.filter(file => canOpenKosekiFile(file, isAdmin)).map(file => [file.documentGroupId, file])).values()]
+    const accepted = await confirm({ title: `${groups.length}通の下書きを順に取り込みますか？`,
+      description: '保存済みの解析結果は再利用します。結果がない書類はAIで解析するため料金が発生します。既存の手入力を優先して追加します。開始済みの解析は画面を閉じても続きますが、残りの書類は再度この操作で再開してください。', confirmLabel: '順に取り込む' })
+    if (!accepted) return
+    setBusyFileId('batch')
+    setBatchProgress({ done: 0, total: groups.length, failed: 0 })
+    let failed = 0, done = 0
+    try {
+      for (const file of groups) {
+        const result = await analyzeStoredKoseki(projectId, file.id)
+        if (result.success && result.data) onDataExtracted(result.data)
+        else failed++
+        done++
+        setBatchProgress({ done, total: groups.length, failed })
+        await onRefresh()
+      }
+      if (failed) toast.error(`${failed}通を取り込めませんでした。各書類の状態を確認してください。`)
+      else toast.success(`${groups.length}通の下書きを取り込みました。原本と照合してください。`)
+    } catch {
+      toast.error('取り込みを中断しました。保存済み結果から再開できます。')
+    } finally { setBusyFileId(null) }
   }
 
   const handleRemove = async (file: KosekiFile, groupPageCount: number) => {
@@ -128,6 +154,9 @@ export function KosekiFilesPanel({
         戸籍ファイル{files.length > 0 && `（${files.length}件）`}
       </h3>
 
+      {files.length > 0 && <p className="mb-3 text-xs text-muted-foreground">画面を閉じた後も開始済みの解析は続きます。各書類の「続きから取り込む」で保存済み結果を取り込めます。未開始の書類は再開時に解析します。</p>}
+      {canEdit && files.length > 0 && <Button data-resume-koseki-all className="mb-3" size="sm" variant="outline" disabled={busyFileId !== null || isLoading} onClick={handleResumeAll}>{busyFileId === 'batch' ? '順に取り込み中…' : '全書類の下書きを順に取り込む'}</Button>}
+      {batchProgress && <p data-batch-progress data-completed={batchProgress.done} data-failed={batchProgress.failed} className="mb-3 text-sm">{batchProgress.total}通中 {batchProgress.done}通処理済み・成功 {batchProgress.done - batchProgress.failed}通・失敗 {batchProgress.failed}通</p>}
       {isLoading ? (
         <div className="flex justify-center py-4">
           <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
@@ -217,7 +246,7 @@ export function KosekiFilesPanel({
                   variant="ghost"
                   className="h-7 px-2"
                   title={canOpen ? 'ダウンロード' : `保管期間（${KOSEKI_RETENTION_DAYS}日）を過ぎているため開けません`}
-                  disabled={busyFileId === file.id || !canOpen}
+                  disabled={busyFileId !== null || !canOpen}
                   onClick={() => handleDownload(file)}
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -235,7 +264,7 @@ export function KosekiFilesPanel({
                             ? `${groupFiles.length}枚をまとめて再解析する（モデルを選択）`
                             : '再解析して家系図に取り込む（モデルを選択）'
                         }
-                        disabled={busyFileId === file.id}
+                        disabled={busyFileId !== null}
                       >
                         {busyFileId === file.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -245,7 +274,7 @@ export function KosekiFilesPanel({
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuLabel className="text-xs">再解析に使うモデル</DropdownMenuLabel>
+                      <DropdownMenuLabel className="text-xs">取り込み・再解析</DropdownMenuLabel>
                       <DropdownMenuSeparator />
                       {REANALYZE_CHOICES.map(choice => (
                         <DropdownMenuItem
@@ -265,7 +294,7 @@ export function KosekiFilesPanel({
                     variant="ghost"
                     className="h-7 px-2 text-red-500 hover:text-red-700"
                     title="削除"
-                    disabled={busyFileId === file.id}
+                    disabled={busyFileId !== null}
                     onClick={() => handleRemove(file, groupFiles.length)}
                   >
                     <Trash2 className="w-3.5 h-3.5" />

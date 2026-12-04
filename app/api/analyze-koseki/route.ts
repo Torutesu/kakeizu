@@ -1,4 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { canonicalJson } from '@/utils/mergeTreeChanges'
+import { createHash } from 'node:crypto'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { runKosekiAnalysis } from '@/lib/analysis'
 import { analysisUserMessage } from '@/lib/analysis/userMessage'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -6,9 +8,8 @@ import { validateFileContent, isAllowedKosekiMimeType } from '@/lib/security/fil
 import { checkAnalysisRateLimit } from '@/lib/security/rateLimit'
 
 export const runtime = 'nodejs'
-// 大きな戸籍の解析は1〜2分かかるため、Vercelの関数タイムアウトを延長する
-// （Fluid compute有効時はHobbyプランでも300秒まで許可される）
-export const maxDuration = 300
+// 実資料では240秒で終わらない例がある。Proの範囲内で待ち、画面とは独立して結果を保存する。
+export const maxDuration = 800
 
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024 // 20MB
 // 1通の戸籍としてまとめて送れる合計サイズ。プロバイダの1リクエスト上限を超えないようにする
@@ -22,7 +23,10 @@ const MAX_PAGES_PER_DOCUMENT = 20
  * 対象にすることで、権限のない解析実行（APIキーの無断利用）を防ぐ。
  * さらにユーザー単位のレート制限と、ファイル実体のマジックバイト検証を行う。
  */
-export async function POST(request: NextRequest) {
+export async function POST(request: NextRequest) { return handle(request, false) }
+export async function GET(request: NextRequest) { return handle(request, true) }
+
+async function handle(request: NextRequest, readOnly: boolean) {
   try {
     const supabase = await createSupabaseServerClient()
     const {
@@ -35,34 +39,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 高コストなAI呼び出しの乱用を防ぐ（ユーザー単位・DBで分散カウント）
-    // 確認できない場合は通さない（保護が消えたまま気づかない事態を避ける）
-    let rateLimit
+    let body: { projectId?: unknown; fileId?: unknown; provider?: unknown; model?: unknown; force?: unknown }
     try {
-      rateLimit = await checkAnalysisRateLimit(supabase)
-    } catch (error) {
-      console.error('レート制限の確認に失敗:', error)
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'レート制限を確認できないため解析を中止しました。管理者にお問い合わせください。',
-        },
-        { status: 503 }
-      )
-    }
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: `解析リクエストが多すぎます。${rateLimit.retryAfterSeconds}秒後に再試行してください`,
-        },
-        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } }
-      )
-    }
-
-    let body: { projectId?: unknown; fileId?: unknown; provider?: unknown; model?: unknown }
-    try {
-      body = await request.json()
+      body = readOnly ? { projectId: request.nextUrl.searchParams.get('projectId'), fileId: request.nextUrl.searchParams.get('fileId'), provider: request.nextUrl.searchParams.get('provider') ?? undefined, model: request.nextUrl.searchParams.get('model') ?? undefined } : await request.json()
     } catch {
       return NextResponse.json(
         { success: false, error: 'リクエスト形式が不正です' },
@@ -137,7 +116,7 @@ export async function POST(request: NextRequest) {
       .select('id, storage_path, file_size, mime_type, page_number')
       .eq('project_id', projectId)
       .eq('document_group_id', targetRow.document_group_id)
-      .order('page_number', { ascending: true })
+      .order('page_number', { ascending: true }).order('id', { ascending: true })
 
     if (groupError || !groupRows || groupRows.length === 0) {
       return NextResponse.json(
@@ -174,62 +153,109 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const parts: Array<{ base64Data: string; mimeType: string }> = []
-    for (const row of groupRows) {
-      const mimeType = row.mime_type as string
-      if (!isAllowedKosekiMimeType(mimeType)) {
-        return NextResponse.json(
-          { success: false, error: '対応していないファイル形式です' },
-          { status: 400 }
-        )
-      }
-
-      const { data: blob, error: downloadError } = await supabase.storage
-        .from('koseki')
-        .download(row.storage_path as string)
-
-      if (downloadError || !blob) {
-        return NextResponse.json(
-          { success: false, error: 'ファイルの読み込みに失敗しました' },
-          { status: 500 }
-        )
-      }
-
-      // 拡張子・Content-Type偽装への防御: 実体のマジックバイトが申告形式と一致するか検証する
-      const fileBuffer = Buffer.from(await blob.arrayBuffer())
-      if (!validateFileContent(new Uint8Array(fileBuffer.subarray(0, 16)), mimeType)) {
-        return NextResponse.json(
-          { success: false, error: 'ファイルの内容が形式と一致しません' },
-          { status: 400 }
-        )
-      }
-
-      parts.push({ base64Data: fileBuffer.toString('base64'), mimeType })
-    }
-
-    // 見本限定の検査は元ファイル全体で行い、その後に既定の前処理を適用する。
-    const result = await runKosekiAnalysis({ parts }, override, true)
-
-    // 解析結果をファイルの状態として保存する（一覧で成否・抽出件数・使用モデルを確認できるようにする）。
-    // 束の全ファイルが1回の解析の対象なので、状態は束の全員に付ける
     const fileIds = groupRows.map(row => row.id as string)
-    await supabase
-      .from('koseki_files')
-      .update({
-        analysis_status: result.success ? 'success' : 'failed',
-        analysis_error: result.success ? null : analysisUserMessage(result.error),
-        analyzed_at: new Date().toISOString(),
-        person_count: result.success ? result.data.people.length : null,
-        family_count: result.success ? result.data.families.length : null,
-        analysis_model: result.success ? `${result.provider}/${result.model}` : null,
-      })
-      .in('id', fileIds)
-
-    if (result.success) {
-      // 読み取り元の書類（出典）は束の全ファイル。呼び出し側が人物へ記録する
-      return NextResponse.json({ success: true, data: result.data, fileIds }, { status: 200 })
+    // キャッシュにも元ファイル全件の読取り権限を要求する（30日経過・担当解除も含む）。
+    for (const id of fileIds) {
+      const { data: allowed, error } = await supabase.rpc('can_modify_koseki_file', { p_file: id })
+      if (error || allowed !== true) return NextResponse.json({ success: false, error: '原本を利用する権限または保管期間を確認してください' }, { status: 403 })
     }
-    return NextResponse.json({ success: false, error: analysisUserMessage(result.error) }, { status: 422 })
+    const inputKey = createHash('sha256').update(canonicalJson({ revision: 1, groupRows, override: override ?? null,
+      configuration: Object.fromEntries(['OPENROUTER_PRODUCTION_MODEL', 'OPENROUTER_SAMPLE_MODEL', 'GEMINI_MODEL', 'ANALYSIS_PROVIDER', 'ANALYSIS_ENSEMBLE', 'AI_SAMPLE_ONLY', 'AI_NO_TRAINING_CONFIRMED', 'OPENROUTER_SAFETY_RETENTION_ACCEPTED'].map(key => [key, process.env[key] ?? null])),
+    })).digest('hex')
+    const present = (job: { status: string; result: unknown; error: string | null; lease_until: string; input_key: string }) => {
+      if (job.status === 'success' && job.input_key === inputKey) return NextResponse.json({ success: true, data: job.result, fileIds })
+      if (job.status === 'running' && new Date(job.lease_until).getTime() > Date.now()) return NextResponse.json({ success: false, pending: true }, { status: 202 })
+      return NextResponse.json({ success: false, error: job.error ?? '処理が中断されました。戸籍一覧から再開してください。' }, { status: 422 })
+    }
+    if (readOnly) {
+      const { data: job, error } = await supabase.from('koseki_analysis_jobs').select('status,result,error,lease_until,input_key').eq('file_id', fileIds[0]).maybeSingle()
+      if (error) return NextResponse.json({ success: false, error: '解析状況を確認できませんでした' }, { status: 503 })
+      if (!job) return NextResponse.json({ success: false, error: '解析を開始してください' }, { status: 404 })
+      return present(job)
+    }
+    // 再開は新しいAI呼出しではない。回数制限で保存済み結果の回収を妨げない。
+    if (body.force !== true) {
+      const { data: cached, error } = await supabase.from('koseki_analysis_jobs').select('status,result,error,lease_until,input_key').eq('file_id', fileIds[0]).maybeSingle()
+      if (error) return NextResponse.json({ success: false, error: '解析状況を確認できませんでした' }, { status: 503 })
+      if (cached && ((cached.status === 'success' && cached.input_key === inputKey) ||
+        (cached.status === 'running' && new Date(cached.lease_until).getTime() > Date.now()))) return present(cached)
+    }
+    // 高コストなAI呼び出しの乱用を防ぐ（ユーザー単位・DBで分散カウント）
+    // 確認できない場合は通さない（保護が消えたまま気づかない事態を避ける）
+    let rateLimit
+    try {
+      rateLimit = await checkAnalysisRateLimit(supabase)
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'レート制限を確認できないため解析を中止しました。管理者にお問い合わせください。',
+        },
+        { status: 503 }
+      )
+    }
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `解析リクエストが多すぎます。${rateLimit.retryAfterSeconds}秒後に再試行してください`,
+        },
+        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } }
+      )
+    }
+
+
+    const { data: job, error: claimError } = await supabase.rpc('claim_koseki_analysis', {
+      p_file: fileIds[0], p_files: fileIds, p_input_key: inputKey, p_force: body.force === true,
+    })
+    if (claimError || !job) return NextResponse.json({ success: false, error: '解析の開始を保存できませんでした' }, { status: 503 })
+    if (!job.claimed) return present(job)
+    after(async () => {
+      try {
+        const parts: Array<{ base64Data: string; mimeType: string }> = []
+        for (const row of groupRows) {
+          const mimeType = row.mime_type as string
+          if (!isAllowedKosekiMimeType(mimeType)) {
+            throw new Error('対応していないファイル形式です')
+          }
+
+          const { data: blob, error: downloadError } = await supabase.storage
+            .from('koseki')
+            .download(row.storage_path as string)
+
+          if (downloadError || !blob) {
+            throw new Error('ファイルの読み込みに失敗しました')
+          }
+
+          // 拡張子・Content-Type偽装への防御: 実体のマジックバイトが申告形式と一致するか検証する
+          const fileBuffer = Buffer.from(await blob.arrayBuffer())
+          if (fileBuffer.length > MAX_FILE_SIZE_BYTES || fileBuffer.length !== row.file_size) throw new Error('ファイルサイズが一致しません')
+          if (!validateFileContent(new Uint8Array(fileBuffer.subarray(0, 16)), mimeType)) {
+            throw new Error('ファイルの内容が形式と一致しません')
+          }
+
+          parts.push({ base64Data: fileBuffer.toString('base64'), mimeType })
+        }
+
+
+        const result = await runKosekiAnalysis({ parts }, override, true)
+        const { data: finished, error } = await supabase.rpc('finish_koseki_analysis', {
+          p_file: fileIds[0], p_token: job.lease_token,
+          p_result: result.success ? result.data : null,
+          p_error: result.success ? null : analysisUserMessage(result.error),
+          p_model: result.success ? `${result.provider}/${result.model}` : null,
+        })
+        if (error || finished !== true) {
+          console.error('解析結果を保存できませんでした')
+          return
+        }
+      } catch {
+        // 例外本文には戸籍やプロバイダ応答が混ざるため保存・表示しない。
+        await supabase.rpc('finish_koseki_analysis', { p_file: fileIds[0], p_token: job.lease_token,
+          p_result: null, p_error: '解析を完了できませんでした。戸籍一覧から再開してください。' })
+      }
+    })
+    return NextResponse.json({ success: false, pending: true }, { status: 202 })
   } catch (error) {
     // 調べる手掛かりは残す。ただしメッセージは書かない（戸籍の内容や氏名が混ざりうるため）。
     // 種類・コードと、投げた場所（スタックの先頭のファイルと行）だけを出す

@@ -455,3 +455,13 @@ describe('旧姓と配偶者・婚姻日による名寄せ', () => {
     expect(mergeFamilyTreeData(a, input).data.people.filter(p => p.name.given_name === '春子')).toHaveLength(kind === 'ambiguous' ? 3 : 2)
   })
 })
+
+it('統合時の日付不一致を残し、同じ保存済み結果を取り込んでも指摘は増えない', () => {
+  const a: FamilyTreeData = { people: [makePerson({ id: 'p', birth: { date: '1945-04-25', original_date: null, place: null }, source_file_ids: ['file-a'] })], families: [] }
+  const b: FamilyTreeData = { people: [makePerson({ id: 'p', birth: { date: '1947-04-25', original_date: null, place: null }, source_file_ids: ['file-b'] })], families: [] }
+  const merged = mergeFamilyTreeData(a, b).data
+  expect(merged.people[0].birth.date).toBe('1945-04-25')
+  expect(merged.people[0].source_file_ids).toEqual(['file-a', 'file-b'])
+  expect(merged.crossCheckIssues?.[0].code).toBe('source_date_conflict')
+  expect(mergeFamilyTreeData(merged, b).data.crossCheckIssues).toEqual(merged.crossCheckIssues)
+})

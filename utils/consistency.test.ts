@@ -296,3 +296,12 @@ describe('和暦の機械換算による検算（要件v1.1 4.4）', () => {
     expect(issue?.severity).toBe('warning')
   })
 })
+
+it('生年が違う同姓同名を誤読候補として示し、データ自体は統合しない', () => {
+  const data = tree([
+    person({ id: 'a', name: { surname: '甲野', given_name: '春子' }, birth: { date: '1945-04-25', original_date: null, place: null } }),
+    person({ id: 'b', name: { surname: '甲野', given_name: '春子' }, birth: { date: '1947-04-25', original_date: null, place: null } }),
+  ])
+  expect(checkConsistency(data, NOW).find(i => i.code === 'possible_duplicate')?.personIds).toEqual(['a', 'b'])
+  expect(data.people).toHaveLength(2)
+})

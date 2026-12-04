@@ -82,6 +82,21 @@ export function checkConsistency(data: FamilyTreeData, now: Date = new Date()): 
   const byId = new Map(people.map(p => [p.id, p]))
   const thisYear = currentYear(now)
 
+  // 同名でも日付が違う人物を勝手に統合しない。別人か誤読かを原本で判断してもらう。
+  const names = new Map<string, PersonData[]>()
+  for (const person of people) {
+    const surname = person.name?.surname?.normalize('NFKC').replace(/\s/g, '')
+    const given = person.name?.given_name?.normalize('NFKC').replace(/\s/g, '')
+    if (!surname || !given) continue
+    const key = `${surname}|${given}`
+    names.set(key, [...(names.get(key) ?? []), person])
+  }
+  for (const candidates of names.values()) {
+    if (candidates.length < 2) continue
+    issues.push({ severity: 'warning', code: 'possible_duplicate', personIds: candidates.map(p => p.id),
+      message: `${displayName(candidates[0])}が${candidates.length}人います。同姓同名の別人か、日付の誤読による重複か、各人物の出典を確認してください。` })
+  }
+
   // ---- 人物単位のチェック ----
   for (const person of people) {
     const name = displayName(person)

@@ -1,6 +1,7 @@
 import { FamilyTreeData } from '../utils/familyDataProcessor'
 
 export interface KosekiAnalysisResult {
+  pending?: boolean
   success: boolean
   data?: FamilyTreeData
   error?: string
@@ -13,6 +14,8 @@ export interface AnalyzeOptions {
   provider?: 'gemini' | 'anthropic' | 'openai'
   /** モデルIDの明示指定（providerとセットで使用） */
   model?: string
+  /** 保存済み結果を破棄して有料の再解析を明示的に行う場合だけ指定 */
+  force?: boolean
 }
 
 /** 解析結果の人物・戸籍に、読み取り元のファイルidを付ける */
@@ -42,11 +45,18 @@ export async function analyzeStoredKoseki(
   options?: AnalyzeOptions
 ): Promise<KosekiAnalysisResult> {
   try {
-    const response = await fetch('/api/analyze-koseki', {
+    let response = await fetch('/api/analyze-koseki', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ projectId, fileId, ...options }),
     })
+    // 解析はサーバーで続く。画面を閉じても戸籍一覧から同じ結果を取得できる。
+    const deadline = Date.now() + 15 * 60_000
+    while (response.status === 202 && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 3000))
+      response = await fetch(`/api/analyze-koseki?${new URLSearchParams({ projectId, fileId, ...(options?.provider ? { provider: options.provider } : {}), ...(options?.model ? { model: options.model } : {}) })}`, { cache: 'no-store' })
+    }
+    if (response.status === 202) return { success: false, error: '解析中です。後ほど戸籍一覧から再開してください。' }
     // 解析は数分かかることがあり、その間にログインの期限が切れうる。
     // 本文がJSONとは限らないため、状態コードから先に判断する
     if (response.status === 401) {
@@ -63,11 +73,10 @@ export async function analyzeStoredKoseki(
       result.data = stampSourceFiles(result.data, result.fileIds ?? [fileId])
     }
     return result
-  } catch (error) {
-    console.error('戸籍解析エラー:', error)
+  } catch {
     return {
       success: false,
-      error: `API エラー: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      error: '通信が中断されました。解析は継続している場合があります。戸籍一覧から再開してください。',
     }
   }
 }

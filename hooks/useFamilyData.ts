@@ -17,6 +17,7 @@ import { loadTreeRevision, saveTreeRevision } from '../lib/db/trees'
 import { subscribeTreeRevision } from '../lib/db/treeRealtime'
 import { fetchCanEditProject } from '../lib/db/projects'
 import {
+  canonicalJson,
   mergeTreeChanges,
   hasNoChanges,
   computeTreeDelta,
@@ -61,6 +62,7 @@ interface UseFamilyDataReturn {
   families: FamilyGroup[]
   // 検出された指摘（論理矛盾＋2モデル照合）
   issues: ConsistencyIssue[]
+  confirmSourceIssue: (issue: ConsistencyIssue) => void
   // 元になった戸籍（本籍・筆頭者）
   registries: RegistryData[]
 
@@ -727,6 +729,18 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     return { mergedPersonCount, addedPersonCount }
   }, [pushState])
 
+  // 候補値は自動採用しない。原本照合後に現在の値を採用した操作をUndo可能な履歴へ残す。
+  const confirmSourceIssue = useCallback((issue: ConsistencyIssue) => {
+    if (!canEdit || issue.code !== 'source_date_conflict') return
+    const state = currentStateRef.current
+    const key = canonicalJson(issue)
+    const remaining = (state.crossCheckIssues ?? []).filter(value => canonicalJson(value) !== key)
+    const data = toFamilyTreeData(state.persons, state.families, remaining, state.registries)
+    const processed = processFamilyData(data)
+    pushState({ ...state, persons: processed.persons, families: processed.families, issues: processed.issues,
+      crossCheckIssues: remaining }, '原本を照合して現在の日付を採用')
+  }, [canEdit, pushState])
+
   // 現在のデータを可搬性のあるFamilyTreeData形式で取得（書き出し用）
   const exportFamilyTreeData = useCallback((): FamilyTreeData => {
     return toFamilyTreeData(persons, families, crossCheckIssues, registries)
@@ -760,6 +774,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     persons,
     families,
     issues,
+    confirmSourceIssue,
     registries,
     isLoading,
     error,
