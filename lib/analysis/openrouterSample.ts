@@ -22,8 +22,26 @@ export async function runOpenRouterSample(input: AnalysisInput): Promise<Analysi
   if (!OPENROUTER_SAMPLE_MODELS.some(allowed => allowed === model)) {
     return { success: false, error: '見本確認用のモデル設定が無効です。' }
   }
+  return requestOpenRouter(input, model, '見本')
+}
+
+/** 実データは開発環境でも確認済みの固定経路以外へ送らない。 */
+export async function runOpenRouterProduction(input: AnalysisInput): Promise<AnalysisOutcome> {
+  if (process.env.AI_SAMPLE_ONLY !== 'false' ||
+      process.env.AI_NO_TRAINING_CONFIRMED !== 'true' ||
+      process.env.OPENROUTER_SAFETY_RETENTION_ACCEPTED !== 'true') {
+    return { success: false, error: '学習不使用と安全監視目的の保持条件が未確認のため解析を停止しました。' }
+  }
+  if (process.env.OPENROUTER_PRODUCTION_MODEL !== 'google/gemini-4-carbon') {
+    return { success: false, error: '確認済みの本番モデルが設定されていないため解析を停止しました。' }
+  }
+  return requestOpenRouter(input, process.env.OPENROUTER_PRODUCTION_MODEL, '戸籍')
+}
+
+// 必ず見本/本番のゲートを経由し、直接呼ぶ送信関数は公開しない。
+async function requestOpenRouter(input: AnalysisInput, model: string, label: string): Promise<AnalysisOutcome> {
   const apiKey = process.env.OPENROUTER_API_KEY
-  if (!apiKey) return { success: false, error: '見本確認用のAPIキーが設定されていません。' }
+  if (!apiKey) return { success: false, error: '解析用のAPIキーが設定されていません。' }
   try {
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -52,7 +70,7 @@ export async function runOpenRouterSample(input: AnalysisInput): Promise<Analysi
           { role: 'user', content: [
             { type: 'text', text: KOSEKI_TASK_PROMPT },
             ...input.parts.map((part, index) => part.mimeType === 'application/pdf'
-              ? { type: 'file', file: { filename: `sample-${index + 1}.pdf`, file_data: `data:application/pdf;base64,${part.base64Data}` } }
+              ? { type: 'file', file: { filename: `document-${index + 1}.pdf`, file_data: `data:application/pdf;base64,${part.base64Data}` } }
               : { type: 'image_url', image_url: { url: `data:${part.mimeType};base64,${part.base64Data}` } }),
           ] },
         ],
@@ -81,6 +99,6 @@ export async function runOpenRouterSample(input: AnalysisInput): Promise<Analysi
       },
     }
   } catch (error) {
-    return { success: false, error: `見本の解析に失敗しました: ${analysisErrorCategory(error)}` }
+    return { success: false, error: `${label}の解析に失敗しました: ${analysisErrorCategory(error)}` }
   }
 }

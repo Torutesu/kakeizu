@@ -28,8 +28,17 @@ export async function GET() {
       process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     ),
     sampleModel: process.env.AI_SAMPLE_ONLY === 'true' ? (process.env.OPENROUTER_SAMPLE_MODEL || 'gemini-3-flash-preview') : null,
+    productionAnalysis: process.env.AI_SAMPLE_ONLY === 'false' && process.env.OPENROUTER_API_KEY ? {
+      model: process.env.OPENROUTER_PRODUCTION_MODEL ?? null,
+      provider: 'google-vertex',
+      trainingAllowed: false,
+      fallbackAllowed: false,
+      safetyRetentionAccepted: process.env.OPENROUTER_SAFETY_RETENTION_ACCEPTED === 'true',
+      ready: process.env.OPENROUTER_PRODUCTION_MODEL === 'google/gemini-4-carbon' &&
+        isNoTrainingConfirmed(process.env) && process.env.OPENROUTER_SAFETY_RETENTION_ACCEPTED === 'true',
+    } : null,
     analysisProviders: {
-      openrouter: Boolean(process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_SAMPLE_MODEL),
+      openrouter: Boolean(process.env.OPENROUTER_API_KEY && (process.env.OPENROUTER_SAMPLE_MODEL || process.env.OPENROUTER_PRODUCTION_MODEL)),
       gemini: Boolean(process.env.GEMINI_API_KEY),
       anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
       openai: Boolean(process.env.OPENAI_API_KEY),
