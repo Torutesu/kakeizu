@@ -242,7 +242,10 @@ export function KosekiUploadDialog({
             戸籍謄本のPDF・画像をまとめて取り込み、家系図データを自動抽出します。
             続けて並んだ画像はまとめて通しで読み取り、PDFは1件ずつ読み取ります。
             複数の書類に登場する同一人物は自動的に1人に統合されます。
-            ファイルは案件に紐づけて保存され、解析のためGoogle Gemini APIに送信されます。
+            ファイルは案件に紐づけて保存され、解析のため外部AIへ送信されます。
+            OpenRouterを利用する構成では、OpenRouterを経由してGoogle VertexのGeminiへ送信します。
+            学習不使用の条件を確認した経路を使用しますが、安全監視目的で保持される場合があります。
+            読み取り結果は必ず原文と照合してください。
           </DialogDescription>
         </DialogHeader>
 

@@ -1233,3 +1233,8 @@ G-107の補正を読み込み時の人物変換に置いたため、画面を開
 見本のハッシュ制限は従来通り維持し、本番ではAI_SAMPLE_ONLY=false、AI_NO_TRAINING_CONFIRMED=true、OPENROUTER_SAFETY_RETENTION_ACCEPTED=true、OPENROUTER_PRODUCTION_MODEL=google/gemini-4-carbonがすべて揃う場合だけ送信する。
 Google Vertex限定・data_collection=deny・zdr=true・他社フォールバックなし・ネイティブPDF処理を共有し、別モデル指定や照合設定でも制限を迂回しない。キーやモデル設定の欠落も、無料の直接Gemini APIへ逃がさず停止する。
 開発環境も含む送信ゲート・エラー時の非転送・保持条件の未確認を9件のテストで検証する。環境変数は提供条件を人が確認した表明であり、提供元内部の監査を代替しない。
+
+### G-111: 取り込み画面がOpenRouter経由の送信を説明していない（2026-12-04）
+
+Google Gemini APIへの直接送信とだけ表示されていたため、OpenRouterも戸籍を処理することが伝わらなかった。
+取り込み前の説明にOpenRouter→Google Vertexの経路、学習不使用と安全監視目的の保持、原文照合の必要性を記載する。送信経路やモデル自体は変更しない。
