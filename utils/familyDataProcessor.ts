@@ -41,6 +41,7 @@ export interface PersonData {
   unreadable?: UnreadableField[]
   // 読み取り元の戸籍ファイルのid。記載の根拠にあたるための手掛かり
   source_file_ids?: string[]
+  source_pages?: Array<{ fileId: string; page: number }>
   birth: {
     original_date: string | null
     date: string | null
@@ -284,6 +285,7 @@ export function toFamilyTreeData(
     ...(person.source_file_ids && person.source_file_ids.length > 0
       ? { source_file_ids: person.source_file_ids }
       : {}),
+    ...(person.source_pages?.length ? { source_pages: person.source_pages } : {}),
     ...(person.manualPosition ? { position: { x: person.x, y: person.y } } : {}),
   }))
 

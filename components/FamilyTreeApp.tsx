@@ -214,12 +214,16 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
     return ids
       .map(id => kosekiFiles.find(file => file.id === id))
       .filter((file): file is KosekiFile => file !== undefined)
+      .flatMap<KosekiFile & { sourcePage?: number }>(file => {
+        const pages = [...new Set((selectedPerson?.source_pages ?? []).filter(source => source.fileId === file.id && Number.isInteger(source.page) && source.page > 0).map(source => source.page))].sort((a, b) => a - b)
+        return pages.length ? pages.map(sourcePage => ({ ...file, sourcePage })) : [{ ...file, sourcePage: undefined }]
+      })
   }, [selectedPerson, kosekiFiles])
 
-  const handleOpenSource = useCallback(async (file: KosekiFile) => {
+  const handleOpenSource = useCallback(async (file: KosekiFile & { sourcePage?: number }) => {
     try {
       const url = await createKosekiFileUrl(file)
-      window.open(url, '_blank', 'noopener,noreferrer')
+      window.open(file.mimeType === 'application/pdf' && file.sourcePage ? `${url}#page=${file.sourcePage}` : url, '_blank', 'noopener,noreferrer')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'ファイルを開けませんでした')
     }
@@ -878,7 +882,7 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
                   <div className="space-y-3">
                     {!!selectedPerson.unreadable?.length && <div data-person-unreadable className="rounded-lg border border-red-200 bg-red-50 p-3"><p className="text-sm font-semibold text-red-800">読み取れなかった項目</p><p className="mt-1 text-xs text-red-700">{selectedPerson.unreadable.map(key => UNREADABLE_FIELD_LABELS[key]).join('・')}</p>{canEdit && <Button data-review-edit size="sm" className="mt-2" onClick={() => setIsPersonEditOpen(true)}>原本を確認して修正</Button>}</div>}
 
-                    {selectedPerson.uncertaintyReasons.length > 0 && <div data-person-review className="rounded-lg border border-amber-300 bg-amber-50 p-3"><p className="text-sm font-semibold text-amber-900">要確認（AIの下書き）</p><ul className="mt-1 space-y-2 text-xs text-amber-900">{selectedPerson.uncertaintyReasons.map(reason => <li key={reason}>{reason}</li>)}</ul><p className="mt-2 text-xs">下の出典を開いて照合してください。PDF内の該当ページは未特定です。</p></div>}
+                    {selectedPerson.uncertaintyReasons.length > 0 && <div data-person-review className="rounded-lg border border-amber-300 bg-amber-50 p-3"><p className="text-sm font-semibold text-amber-900">要確認（AIの下書き）</p><ul className="mt-1 space-y-2 text-xs text-amber-900">{selectedPerson.uncertaintyReasons.map(reason => <li key={reason}>{reason}</li>)}</ul><p className="mt-2 text-xs">下の出典を開いて照合してください。ページ番号のない出典は、PDF内の該当ページが未特定です。</p></div>}
                     {canEdit && issues.filter(issue => issue.code === 'source_date_conflict' && issue.personIds.includes(selectedPerson.id)).map((issue, index) => <div key={index} data-source-conflict className="rounded border p-2 text-xs"><p>{issue.message}</p><Button size="sm" variant="outline" className="mt-2" onClick={() => confirmSourceIssue(issue)}>原本確認済み（現在の値を採用）</Button></div>)}
                     <div data-person-vitals className="grid grid-cols-2 gap-3">
                       <div>
@@ -901,7 +905,7 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
                         <div className="mt-1 space-y-1">
                           {selectedPersonSources.map(file => (
                             <button
-                              key={file.id}
+                              key={`${file.id}:${file.sourcePage ?? 0}`}
                               data-person-source={file.id}
                               type="button"
                               onClick={() => handleOpenSource(file)}
@@ -915,7 +919,7 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
                                   : '保管期間を過ぎているため開けません'
                               }
                             >
-                              {file.fileName}
+                              {file.fileName}{file.sourcePage ? `（${file.sourcePage}ページ）` : ''}
                             </button>
                           ))}
                         </div>
@@ -1039,7 +1043,7 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
       />
 
       <PersonEditDialog
-        sourceActions={selectedPersonSources.length ? selectedPersonSources.map(file => <Button key={file.id} size="sm" variant="outline" className="max-w-full" disabled={!canOpenKosekiFile(file, isAdmin)} title={canOpenKosekiFile(file, isAdmin) ? file.fileName : '保管期間を過ぎているため開けません'} onClick={() => handleOpenSource(file)}><span className="truncate">{file.fileName}</span></Button>) : undefined}
+        sourceActions={selectedPersonSources.length ? selectedPersonSources.map(file => <Button key={`${file.id}:${file.sourcePage ?? 0}`} size="sm" variant="outline" className="max-w-full" disabled={!canOpenKosekiFile(file, isAdmin)} title={canOpenKosekiFile(file, isAdmin) ? file.fileName : '保管期間を過ぎているため開けません'} onClick={() => handleOpenSource(file)}><span className="truncate">{file.fileName}</span></Button>) : undefined}
         onLiveDraft={canEdit ? (personId, draft) => publishLiveEdit(personId, { draft }) : undefined}
         editingBy={
           otherEditors.find(editor => editor.editingPersonId === selectedPersonId)?.label ?? null

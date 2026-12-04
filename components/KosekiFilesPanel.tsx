@@ -86,8 +86,8 @@ export function KosekiFilesPanel({
     try {
       const result = await analyzeStoredKoseki(projectId, file.id, options)
       await onRefresh()
+      if (result.data) onDataExtracted(result.data)
       if (result.success && result.data) {
-        onDataExtracted(result.data)
         toast.success(`取り込みました（${result.data.people.length}人）`)
       } else {
         toast.error(result.error ?? '再解析に失敗しました')
@@ -110,8 +110,8 @@ export function KosekiFilesPanel({
     try {
       for (const file of groups) {
         const result = await analyzeStoredKoseki(projectId, file.id)
-        if (result.success && result.data) onDataExtracted(result.data)
-        else failed++
+        if (result.data) onDataExtracted(result.data)
+        if (!result.success) failed++
         done++
         setBatchProgress({ done, total: groups.length, failed })
         await onRefresh()

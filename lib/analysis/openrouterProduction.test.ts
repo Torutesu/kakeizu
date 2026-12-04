@@ -59,3 +59,12 @@ it('失敗時に無料キーや他社へ逃がさず、本文をログや画面�
   expect(fetchMock).toHaveBeenCalledTimes(1)
   expect(readBody).not.toHaveBeenCalled()
 })
+it('分割指定でも原本の見本限定・学習不使用の確認を迂回しない', async () => {
+  const segment = { part: 0, page: 1, tile: 0 }
+  vi.stubEnv('AI_SAMPLE_ONLY', 'true')
+  expect((await runKosekiAnalysis(input, undefined, true, segment)).success).toBe(false)
+  vi.stubEnv('AI_SAMPLE_ONLY', 'false')
+  vi.stubEnv('AI_NO_TRAINING_CONFIRMED', 'false')
+  expect((await runKosekiAnalysis(input, undefined, true, segment)).success).toBe(false)
+  expect(fetchMock).not.toHaveBeenCalled()
+})

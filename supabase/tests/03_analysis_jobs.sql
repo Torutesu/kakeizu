@@ -16,6 +16,17 @@ begin
   if not public.finish_koseki_analysis(f,(j->>'lease_token')::uuid,'{"people":[],"families":[]}',null) then raise exception '完了保存失敗'; end if;
   again := public.claim_koseki_analysis(f,array[f],repeat('a',64));
   if (again->>'claimed')::boolean or again->'result' is null then raise exception '保存結果を再利用できない'; end if;
+  -- 分割の途中結果と失敗領域を保存でき、強制再解析だけがそれを捨てる。
+  j := public.claim_koseki_analysis(f,array[f],repeat('a',64),true);
+  if not public.finish_koseki_analysis(f,(j->>'lease_token')::uuid,'{"people":[],"families":[]}',null,null,'{"remaining":[1]}',true) then raise exception '継続保存失敗'; end if;
+  if (select status from koseki_analysis_jobs where file_id=f) <> 'queued' then raise exception '継続状態不正'; end if;
+  if (select analysis_status from koseki_files where id=f) <> 'pending' then raise exception '原本状態不正'; end if;
+  j := public.claim_koseki_analysis(f,array[f],repeat('a',64));
+  if j->'progress' <> '{"remaining":[1]}'::jsonb then raise exception '進捗が消失'; end if;
+  if not public.finish_koseki_analysis(f,(j->>'lease_token')::uuid,'{"people":[],"families":[]}','一部失敗',null,'{"failed":[1]}',false) then raise exception '部分結果保存失敗'; end if;
+  j := public.claim_koseki_analysis(f,array[f],repeat('a',64),true);
+  if j->'progress' <> 'null'::jsonb or j->'result' <> 'null'::jsonb then raise exception '強制再解析で過去結果が混入'; end if;
+  perform public.finish_koseki_analysis(f,(j->>'lease_token')::uuid,'{"people":[],"families":[]}',null);
   begin
     perform public.claim_koseki_analysis(f,null,null);
     raise exception 'null入力が通った';

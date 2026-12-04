@@ -1,15 +1,14 @@
 import { canonicalJson } from '@/utils/mergeTreeChanges'
 import { createHash } from 'node:crypto'
 import { after, NextRequest, NextResponse } from 'next/server'
-import { runKosekiAnalysis } from '@/lib/analysis'
-import { analysisUserMessage } from '@/lib/analysis/userMessage'
+import { runAnalysisStep } from '@/lib/analysis/step'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { validateFileContent, isAllowedKosekiMimeType } from '@/lib/security/fileValidation'
 import { checkAnalysisRateLimit } from '@/lib/security/rateLimit'
 
 export const runtime = 'nodejs'
-// 実資料では240秒で終わらない例がある。Proの範囲内で待ち、画面とは独立して結果を保存する。
-export const maxDuration = 800
+// 現行Hobbyの300秒内に1単位を確定し、長い書類は領域ごとに再開する。
+export const maxDuration = 300
 
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024 // 20MB
 // 1通の戸籍としてまとめて送れる合計サイズ。プロバイダの1リクエスト上限を超えないようにする
@@ -159,23 +158,25 @@ async function handle(request: NextRequest, readOnly: boolean) {
       const { data: allowed, error } = await supabase.rpc('can_modify_koseki_file', { p_file: id })
       if (error || allowed !== true) return NextResponse.json({ success: false, error: '原本を利用する権限または保管期間を確認してください' }, { status: 403 })
     }
-    const inputKey = createHash('sha256').update(canonicalJson({ revision: 1, groupRows, override: override ?? null,
+    const inputKey = createHash('sha256').update(canonicalJson({ revision: 2, groupRows, override: override ?? null,
       configuration: Object.fromEntries(['OPENROUTER_PRODUCTION_MODEL', 'OPENROUTER_SAMPLE_MODEL', 'GEMINI_MODEL', 'ANALYSIS_PROVIDER', 'ANALYSIS_ENSEMBLE', 'AI_SAMPLE_ONLY', 'AI_NO_TRAINING_CONFIRMED', 'OPENROUTER_SAFETY_RETENTION_ACCEPTED'].map(key => [key, process.env[key] ?? null])),
     })).digest('hex')
-    const present = (job: { status: string; result: unknown; error: string | null; lease_until: string; input_key: string }) => {
-      if (job.status === 'success' && job.input_key === inputKey) return NextResponse.json({ success: true, data: job.result, fileIds })
+    const present = (job: { status: string; result: unknown; error: string | null; lease_until: string; input_key: string; progress?: unknown }) => {
       if (job.status === 'running' && new Date(job.lease_until).getTime() > Date.now()) return NextResponse.json({ success: false, pending: true }, { status: 202 })
-      return NextResponse.json({ success: false, error: job.error ?? '処理が中断されました。戸籍一覧から再開してください。' }, { status: 422 })
+      if (job.input_key !== inputKey) return NextResponse.json({ success: false, error: '原本または設定が変わりました。戸籍一覧から再開してください。' }, { status: 422 })
+      if (job.status === 'success' && job.input_key === inputKey) return NextResponse.json({ success: true, data: job.result, fileIds })
+      if (job.status === 'queued') return NextResponse.json({ success: false, pending: true, continue: true }, { status: 202 })
+      return NextResponse.json({ success: false, data: job.result, fileIds, error: job.error ?? '処理が中断されました。戸籍一覧から再開してください。' }, { status: 422 })
     }
     if (readOnly) {
-      const { data: job, error } = await supabase.from('koseki_analysis_jobs').select('status,result,error,lease_until,input_key').eq('file_id', fileIds[0]).maybeSingle()
+      const { data: job, error } = await supabase.from('koseki_analysis_jobs').select('status,result,error,lease_until,input_key,progress').eq('file_id', fileIds[0]).maybeSingle()
       if (error) return NextResponse.json({ success: false, error: '解析状況を確認できませんでした' }, { status: 503 })
       if (!job) return NextResponse.json({ success: false, error: '解析を開始してください' }, { status: 404 })
       return present(job)
     }
     // 再開は新しいAI呼出しではない。回数制限で保存済み結果の回収を妨げない。
     if (body.force !== true) {
-      const { data: cached, error } = await supabase.from('koseki_analysis_jobs').select('status,result,error,lease_until,input_key').eq('file_id', fileIds[0]).maybeSingle()
+      const { data: cached, error } = await supabase.from('koseki_analysis_jobs').select('status,result,error,lease_until,input_key,progress').eq('file_id', fileIds[0]).maybeSingle()
       if (error) return NextResponse.json({ success: false, error: '解析状況を確認できませんでした' }, { status: 503 })
       if (cached && ((cached.status === 'success' && cached.input_key === inputKey) ||
         (cached.status === 'running' && new Date(cached.lease_until).getTime() > Date.now()))) return present(cached)
@@ -238,12 +239,13 @@ async function handle(request: NextRequest, readOnly: boolean) {
         }
 
 
-        const result = await runKosekiAnalysis({ parts }, override, true)
+        const result = await runAnalysisStep({ parts }, job.result, job.progress, fileIds, override)
         const { data: finished, error } = await supabase.rpc('finish_koseki_analysis', {
           p_file: fileIds[0], p_token: job.lease_token,
-          p_result: result.success ? result.data : null,
-          p_error: result.success ? null : analysisUserMessage(result.error),
-          p_model: result.success ? `${result.provider}/${result.model}` : null,
+          p_result: result.data ?? null,
+          p_error: result.error ?? null,
+          p_progress: result.progress ?? null, p_continue: result.continue ?? false,
+          p_model: result.model ?? null,
         })
         if (error || finished !== true) {
           console.error('解析結果を保存できませんでした')
@@ -252,7 +254,7 @@ async function handle(request: NextRequest, readOnly: boolean) {
       } catch {
         // 例外本文には戸籍やプロバイダ応答が混ざるため保存・表示しない。
         await supabase.rpc('finish_koseki_analysis', { p_file: fileIds[0], p_token: job.lease_token,
-          p_result: null, p_error: '解析を完了できませんでした。戸籍一覧から再開してください。' })
+          p_result: job.result ?? null, p_progress: job.progress ?? null, p_error: '解析を完了できませんでした。戸籍一覧から再開してください。' })
       }
     })
     return NextResponse.json({ success: false, pending: true }, { status: 202 })

@@ -5,6 +5,7 @@ import { kosekiResultSchema } from './schema'
 import { isBundledSample } from './sampleOnly'
 import { sanitizeFamilyTreeData } from './sanitize'
 import { analysisErrorCategory } from './errorCategory'
+import { segmentInput, type AnalysisSegment } from './segments'
 import { AnalysisInput, AnalysisOutcome } from './types'
 
 export const OPENROUTER_SAMPLE_MODELS = [
@@ -14,7 +15,7 @@ export const OPENROUTER_SAMPLE_MODELS = [
 ] as const
 
 /** 見本での比較だけを許可する。通常の戸籍や他社への代替送信には使わない。 */
-export async function runOpenRouterSample(input: AnalysisInput): Promise<AnalysisOutcome> {
+export async function runOpenRouterSample(input: AnalysisInput, segment?: AnalysisSegment): Promise<AnalysisOutcome> {
   if (process.env.AI_SAMPLE_ONLY !== 'true' || !isBundledSample(input)) {
     return { success: false, error: 'OpenRouterでの確認は同梱の見本だけに限定しています。' }
   }
@@ -22,11 +23,11 @@ export async function runOpenRouterSample(input: AnalysisInput): Promise<Analysi
   if (!OPENROUTER_SAMPLE_MODELS.some(allowed => allowed === model)) {
     return { success: false, error: '見本確認用のモデル設定が無効です。' }
   }
-  return requestOpenRouter(input, model, '見本')
+  return requestOpenRouter(input, model, '見本', segment)
 }
 
 /** 実データは開発環境でも確認済みの固定経路以外へ送らない。 */
-export async function runOpenRouterProduction(input: AnalysisInput): Promise<AnalysisOutcome> {
+export async function runOpenRouterProduction(input: AnalysisInput, segment?: AnalysisSegment): Promise<AnalysisOutcome> {
   if (process.env.AI_SAMPLE_ONLY !== 'false' ||
       process.env.AI_NO_TRAINING_CONFIRMED !== 'true' ||
       process.env.OPENROUTER_SAFETY_RETENTION_ACCEPTED !== 'true') {
@@ -35,18 +36,20 @@ export async function runOpenRouterProduction(input: AnalysisInput): Promise<Ana
   if (process.env.OPENROUTER_PRODUCTION_MODEL !== 'google/gemini-4-carbon') {
     return { success: false, error: '確認済みの本番モデルが設定されていないため解析を停止しました。' }
   }
-  return requestOpenRouter(input, process.env.OPENROUTER_PRODUCTION_MODEL, '戸籍')
+  return requestOpenRouter(input, process.env.OPENROUTER_PRODUCTION_MODEL, '戸籍', segment)
 }
 
 // 必ず見本/本番のゲートを経由し、直接呼ぶ送信関数は公開しない。
-async function requestOpenRouter(input: AnalysisInput, model: string, label: string): Promise<AnalysisOutcome> {
+async function requestOpenRouter(input: AnalysisInput, model: string, label: string, segment?: AnalysisSegment): Promise<AnalysisOutcome> {
   const apiKey = process.env.OPENROUTER_API_KEY
   if (!apiKey) return { success: false, error: '解析用のAPIキーが設定されていません。' }
+  const signal = AbortSignal.timeout(260_000)
   try {
+    if (segment) input = await segmentInput(input, segment)
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(720_000),
+      signal,
       body: JSON.stringify({
         model,
         stream: false,
@@ -68,7 +71,7 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
         messages: [
           { role: 'system', content: KOSEKI_SYSTEM_INSTRUCTION },
           { role: 'user', content: [
-            { type: 'text', text: KOSEKI_TASK_PROMPT },
+            { type: 'text', text: KOSEKI_TASK_PROMPT + (segment ? '\n今回はページの一部分を読み取ります。1枚目は全体の位置・続柄を理解する補助、2枚目が抽出対象の拡大領域です。2枚目に記載された人物とその関係だけを抽出してください。領域の外の内容や欠けた文字を推測で補わず、判読不能として残してください。' : '') },
             ...input.parts.map((part, index) => part.mimeType === 'application/pdf'
               ? { type: 'file', file: { filename: `document-${index + 1}.pdf`, file_data: `data:application/pdf;base64,${part.base64Data}` } }
               : { type: 'image_url', image_url: { url: `data:${part.mimeType};base64,${part.base64Data}` } }),

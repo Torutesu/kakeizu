@@ -118,6 +118,7 @@ function fillPerson(existing: PersonData, incoming: PersonData): PersonData {
     name_original: existing.name_original ?? incoming.name_original ?? null,
     // 出典は合算する。同じ人物が複数の書類に登場するため、1つに絞ると根拠が欠ける
     source_file_ids: unionIds(existing.source_file_ids, incoming.source_file_ids),
+    source_pages: [...new Map([...(existing.source_pages ?? []), ...(incoming.source_pages ?? [])].map(page => [`${page.fileId}:${page.page}`, page])).values()],
     // 読み取り失敗は、片方でも読めていれば解消したものとして扱う。
     // 改製・転籍で同じ人物が複数の書類に出るため、読めた書類の値が既に入っている
     unreadable: mergeUnreadable(existing, incoming),

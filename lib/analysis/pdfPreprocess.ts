@@ -13,7 +13,7 @@ export function resolvePdfPreprocessMode(value?: string): PdfPreprocessMode {
 }
 
 /** 全ページを順に画像化する。一部だけ返すことはなく、失敗は呼び出し側で原本へ戻す。 */
-export async function renderPdfPages(part: AnalysisPart, maxEdge: number): Promise<AnalysisPart[]> {
+export async function renderPdfPages(part: AnalysisPart, maxEdge: number, onlyPage?: number): Promise<AnalysisPart[]> {
   const bytes = Buffer.from(part.base64Data, 'base64')
   if (bytes.length > MAX_RENDERED_BYTES) throw new Error('PDF_INPUT_LIMIT')
   const require = createRequire(path.join(process.cwd(), 'package.json'))
@@ -32,7 +32,8 @@ export async function renderPdfPages(part: AnalysisPart, maxEdge: number): Promi
     if (pdf.numPages < 1 || pdf.numPages > MAX_RENDERED_PAGES) throw new Error('PDF_PAGE_LIMIT')
     const parts: AnalysisPart[] = []
     let total = 0
-    for (let index = 1; index <= pdf.numPages; index++) {
+    if (onlyPage !== undefined && (!Number.isInteger(onlyPage) || onlyPage < 1 || onlyPage > pdf.numPages)) throw new Error('PDF_PAGE_LIMIT')
+    for (let index = onlyPage ?? 1; index <= (onlyPage ?? pdf.numPages); index++) {
       const page = await pdf.getPage(index)
       try {
         // ページの回転情報を反映する。小さいページは最大約300dpiまで、大きいページは長辺で制限。
@@ -61,4 +62,17 @@ export async function renderPdfPages(part: AnalysisPart, maxEdge: number): Promi
   } finally {
     await task.destroy()
   }
+}
+
+/** 分割計画のためにページ数だけ読む。全ページの画像を同時に展開しない。 */
+export async function countPdfPages(part: AnalysisPart): Promise<number> {
+  const bytes = Buffer.from(part.base64Data, 'base64')
+  if (bytes.length > MAX_RENDERED_BYTES) throw new Error('PDF_INPUT_LIMIT')
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const task = getDocument({ data: new Uint8Array(bytes), enableXfa: false, stopAtErrors: true, verbosity: 0 })
+  try {
+    const pdf = await task.promise
+    if (pdf.numPages < 1 || pdf.numPages > MAX_RENDERED_PAGES) throw new Error('PDF_PAGE_LIMIT')
+    return pdf.numPages
+  } finally { await task.destroy() }
 }

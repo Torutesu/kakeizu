@@ -2,6 +2,7 @@ import { FamilyTreeData } from '../utils/familyDataProcessor'
 
 export interface KosekiAnalysisResult {
   pending?: boolean
+  continue?: boolean
   success: boolean
   data?: FamilyTreeData
   error?: string
@@ -22,7 +23,7 @@ export interface AnalyzeOptions {
 function stampSourceFiles(data: FamilyTreeData, fileIds: string[]): FamilyTreeData {
   return {
     ...data,
-    people: data.people.map(person => ({ ...person, source_file_ids: fileIds })),
+    people: data.people.map(person => ({ ...person, source_file_ids: person.source_file_ids?.length ? person.source_file_ids : fileIds })),
     ...(data.registries
       ? {
           registries: data.registries.map(registry => ({
@@ -51,8 +52,20 @@ export async function analyzeStoredKoseki(
       body: JSON.stringify({ projectId, fileId, ...options }),
     })
     // 解析はサーバーで続く。画面を閉じても戸籍一覧から同じ結果を取得できる。
-    const deadline = Date.now() + 15 * 60_000
-    while (response.status === 202 && Date.now() < deadline) {
+    const deadline = Date.now() + 6 * 60 * 60_000
+    while ([202, 429].includes(response.status) && Date.now() < deadline) {
+      if (response.status === 429) {
+        const retry = Number(response.headers.get('Retry-After'))
+        if (!Number.isFinite(retry) || retry <= 0 || retry > 600) break
+        await new Promise(resolve => setTimeout(resolve, retry * 1000))
+        response = await fetch('/api/analyze-koseki', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId, fileId, ...options, force: false }) })
+        continue
+      }
+      const status = await response.json() as KosekiAnalysisResult
+      if (status.continue) {
+        response = await fetch('/api/analyze-koseki', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId, fileId, ...options, force: false }) })
+        continue
+      }
       await new Promise(resolve => setTimeout(resolve, 3000))
       response = await fetch(`/api/analyze-koseki?${new URLSearchParams({ projectId, fileId, ...(options?.provider ? { provider: options.provider } : {}), ...(options?.model ? { model: options.model } : {}) })}`, { cache: 'no-store' })
     }
@@ -68,7 +81,7 @@ export async function analyzeStoredKoseki(
     const result = (await response.json()) as KosekiAnalysisResult
     // どの書類から読み取ったかを記録する。相続実務では記載の根拠に遡れることが要る。
     // AIは自分がどのファイルを読んでいるかを知らないため、ここで付ける
-    if (result.success && result.data) {
+    if (result.data) {
       // 複数枚を1通としてまとめた場合、出典は束の全ファイルになる
       result.data = stampSourceFiles(result.data, result.fileIds ?? [fileId])
     }

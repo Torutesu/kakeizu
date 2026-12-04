@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { jsPDF } from 'jspdf'
 import sharp from 'sharp'
 import { preprocessParts, MAX_IMAGE_EDGE_PX } from './preprocess'
-import { resolvePdfPreprocessMode } from './pdfPreprocess'
+import { resolvePdfPreprocessMode, countPdfPages, renderPdfPages } from './pdfPreprocess'
 
 function pdfPart(pages = 2) {
   const pdf = new jsPDF({ unit: 'pt', format: [200, 300] })
@@ -61,4 +61,15 @@ describe('PDFの前処理', () => {
     const part = pdfPart(21)
     expect(await preprocessParts([part], 'basic', 'render')).toEqual([{ ...part, applied: [] }])
   })
+})
+
+it('分割計画は全ページを数え、指定ページだけを展開する', async () => {
+  const part = pdfPart(2)
+  expect(await countPdfPages(part)).toBe(2)
+  const pages = await renderPdfPages(part, 600, 2)
+  expect(pages).toHaveLength(1)
+  const stats = await sharp(Buffer.from(pages[0].base64Data, 'base64')).stats()
+  expect(stats.channels[2].mean).toBeGreaterThan(250)
+  expect(stats.channels[0].mean).toBeLessThan(5)
+  await expect(renderPdfPages(part, 600, 3)).rejects.toThrow('PDF_PAGE_LIMIT')
 })

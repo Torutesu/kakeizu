@@ -191,9 +191,9 @@ export function KosekiUploadDialog({
       const result = await analyzeStoredKoseki(projectId, firstFileId as string)
       onFilesChanged()
 
+      if (result.data) onDataExtracted(result.data)
       if (result.success && result.data) {
         // 1通ごとにマージすることで、後続の書類の重複人物が名寄せされる
-        onDataExtracted(result.data)
         const personCount = result.data.people.length
         indexes.forEach(index => updateQueueItem(index, { status: 'success', personCount }))
       } else {
