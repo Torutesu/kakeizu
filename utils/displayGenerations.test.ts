@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { processFamilyData, type FamilyTreeData } from './familyDataProcessor'
+import { processFamilyData, toFamilyTreeData, type FamilyTreeData } from './familyDataProcessor'
 import { calculateTreeLayout } from './treeLayout'
 const data: FamilyTreeData = {
  people: ['grandpa', 'grandma', 'dad', 'mom', 'child'].map(id => ({id, generation:1, sex:null, name:{surname:'架空',given_name:id}, birth:{date:null,original_date:null,place:null},death:{date:null,original_date:null,place:null}})),
@@ -11,8 +11,10 @@ const data: FamilyTreeData = {
 it('複数戸籍の相対世代が同じでも祖父母・両親・子が重ならない',()=>{
  const copy=structuredClone(data)
  const {persons,families}=processFamilyData(data)
- expect(persons.map(p=>p.generation)).toEqual([1,1,2,2,3])
+ expect(persons.map(p=>p.generation)).toEqual([1,1,1,1,1])
+ expect(toFamilyTreeData(persons,families).people.map(p=>p.generation)).toEqual(data.people.map(p=>p.generation))
  const positions=calculateTreeLayout(persons,families,g=>g*260)
+ expect(data.people.map(p=>positions.get(p.id)!.y)).toEqual([260,260,520,520,780])
  expect(new Set([...positions.values()].map(p=>`${p.x},${p.y}`)).size).toBe(5)
  expect(data).toEqual(copy)
 })

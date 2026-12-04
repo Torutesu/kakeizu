@@ -1,7 +1,7 @@
-import type { FamilyTreeData } from './familyDataProcessor'
+import type { FamilyTreeData, ProcessedPerson, FamilyGroup } from './familyDataProcessor'
 
 /** 戸籍ごとの相対世代を、親子・夫婦の関係に沿った表示世代へ揃える。原データは変更しない。 */
-export function displayGenerations(data: FamilyTreeData): Map<string, number> {
+export function displayGenerations(data: { people: Pick<FamilyTreeData['people'][number], 'id' | 'generation'>[]; families: { parents: string[]; children: string[] }[] }): Map<string, number> {
   const root = new Map(data.people.map(p => [p.id, p.id]))
   const find = (id: string): string => {
     const parent = root.get(id)!
@@ -42,4 +42,12 @@ export function displayGenerations(data: FamilyTreeData): Map<string, number> {
   // 矛盾した循環から世代を捏造しない。従来値を維持して要確認の表示に委ねる。
   if (visited !== levels.size) return new Map(data.people.map(p => [p.id, p.generation ?? 1]))
   return new Map(data.people.map(p => [p.id, levels.get(find(p.id))!]))
+}
+
+/** 保存用の人物には触れず、描画専用のコピーだけ世代を揃える。 */
+export function personsForDisplay(persons: ProcessedPerson[], families: FamilyGroup[]): ProcessedPerson[] {
+  const generations = displayGenerations({ people: persons, families: families.map(f => ({
+    parents: f.parents.map(p => p.id), children: f.children.map(p => p.id)
+  })) })
+  return persons.map(p => ({ ...p, generation: p.manualPosition ? p.generation : generations.get(p.id) ?? p.generation }))
 }

@@ -1,4 +1,3 @@
-import { displayGenerations } from './displayGenerations'
 import { DATA_CONFIG } from '../constants/config'
 import { toWarekiLabel } from './wareki'
 import { checkConsistency, buildUncertaintyMap, ConsistencyIssue } from './consistency'
@@ -171,7 +170,6 @@ export function processFamilyData(data: FamilyTreeData): {
   ]
   const uncertaintyByPersonId = buildUncertaintyMap(issues)
 
-  const generations = displayGenerations(data)
   // 人物データを処理
   const processedPersons = data.people.map(person => {
     const hasValidPosition =
@@ -183,7 +181,7 @@ export function processFamilyData(data: FamilyTreeData): {
       ...person,
       x: hasValidPosition ? person.position!.x : 0, // 未調整の場合はレイアウト計算で更新
       y: hasValidPosition ? person.position!.y : 0,
-      generation: generations.get(person.id) ?? DATA_CONFIG.defaultGeneration,
+      generation: person.generation ?? DATA_CONFIG.defaultGeneration,
       displayName: buildDisplayName(person.name),
       isUncertain: uncertaintyByPersonId.has(person.id),
       uncertaintyReasons: uncertaintyByPersonId.get(person.id) ?? [],

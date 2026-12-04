@@ -1,3 +1,4 @@
+import { personsForDisplay } from './displayGenerations'
 import { ProcessedPerson, FamilyGroup } from './familyDataProcessor'
 import { LAYOUT_CONFIG } from '../constants/config'
 
@@ -32,6 +33,7 @@ export function calculateTreeLayout(
   families: FamilyGroup[],
   getGenerationY: (generation: number) => number
 ): Map<string, Point> {
+  persons = personsForDisplay(persons, families)
   const positions = new Map<string, Point>()
   const byId = new Map(persons.map(p => [p.id, p]))
 

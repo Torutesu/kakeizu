@@ -1,3 +1,4 @@
+import { personsForDisplay } from '../utils/displayGenerations'
 import { useMemo, useCallback, useState } from 'react'
 import { ProcessedPerson, FamilyGroup, marriageLabels } from '../utils/familyDataProcessor'
 import { calculateTreeLayout } from '../utils/treeLayout'
@@ -118,7 +119,7 @@ export function useLayoutCalculation(
 
     const layoutPositions = calculateTreeLayout(persons, families, getGenerationY)
 
-    return persons.map(person => {
+    return personsForDisplay(persons, families).map(person => {
       const isDragged = dragOverride?.id === person.id
       const position = layoutPositions.get(person.id)
       const x = isDragged ? dragOverride.x : position?.x ?? LAYOUT_CONFIG.initialX
