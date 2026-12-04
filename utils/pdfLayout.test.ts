@@ -163,3 +163,12 @@ it('等倍分割の自動向きは婚姻日の下端だけの追加行を避け�
   expect(plan.rows).toBe(1)
   expect(plan.pageCount).toBe(5)
 })
+
+it('カードと婚姻日の途中に境界を置かず、全領域を欠落なく分割する', () => {
+  const boxes = [{x:700,y:0,width:200,height:100},{x:1500,y:100,width:280,height:30}]
+  const plan = planPdfPages({width:2500,height:400,keepTogether:boxes}, {...DEFAULT_PDF_OPTIONS,orientation:'portrait'})
+  expect(plan.xBreaks[0]).toBe(0)
+  expect(plan.xBreaks.at(-1)).toBe(2500)
+  for (const edge of plan.xBreaks) for (const box of boxes) expect(edge > box.x && edge < box.x + box.width).toBe(false)
+  for(let i=1;i<plan.xBreaks.length;i++) expect(plan.xBreaks[i]-plan.xBreaks[i-1]).toBeLessThanOrEqual(plan.contentWidth)
+})

@@ -17,6 +17,7 @@ import {
   OrientationSetting,
   PdfFitMode,
   PdfExportOptions,
+  PdfContentSize,
   DEFAULT_PDF_OPTIONS,
   planPdfPages,
   describePlan,
@@ -36,7 +37,7 @@ interface PdfExportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** 家系図の描画サイズ（pt相当）。倍率とページ数の計算に使う */
-  contentSize: { width: number; height: number; trailingPadding?: number }
+  contentSize: PdfContentSize
   previewSvg?: string
   onExport: (options: PdfExportOptions) => Promise<void>
 }
@@ -206,11 +207,11 @@ export function PdfExportDialog({
               {Array.from({ length: Math.min(plan.pageCount, 36) }, (_, index) => {
                 const row = Math.floor(index / plan.columns)
                 const column = index % plan.columns
-                const x = options.margin + (mode === 'fit' ? (plan.contentWidth - contentSize.width * plan.scale) / 2 : -column * plan.contentWidth)
-                const y = options.margin + (mode === 'fit' ? (plan.contentHeight - contentSize.height * plan.scale) / 2 : -row * plan.contentHeight)
+                const x = options.margin + (mode === 'fit' ? (plan.contentWidth - contentSize.width * plan.scale) / 2 : -plan.xBreaks[column])
+                const y = options.margin + (mode === 'fit' ? (plan.contentHeight - contentSize.height * plan.scale) / 2 : -plan.yBreaks[row])
                 return <div key={index} className="overflow-hidden border bg-white shadow-sm" style={{ aspectRatio: `${plan.pageWidth} / ${plan.pageHeight}` }}>
                   <svg viewBox={`0 0 ${plan.pageWidth} ${plan.pageHeight}`} role="img" aria-label={`出力プレビュー ${index + 1}ページ`}>
-                    <svg x={options.margin} y={options.margin} width={plan.contentWidth} height={plan.contentHeight} viewBox={`0 0 ${plan.contentWidth} ${plan.contentHeight}`} overflow="hidden">
+                    <svg x={options.margin} y={options.margin} width={Math.min(plan.contentWidth, plan.xBreaks[column + 1] - plan.xBreaks[column])} height={Math.min(plan.contentHeight, plan.yBreaks[row + 1] - plan.yBreaks[row])} viewBox={`0 0 ${Math.min(plan.contentWidth, plan.xBreaks[column + 1] - plan.xBreaks[column])} ${Math.min(plan.contentHeight, plan.yBreaks[row + 1] - plan.yBreaks[row])}`} overflow="hidden">
                       {previewUrl && <image href={previewUrl} x={x - options.margin} y={y - options.margin} width={contentSize.width * plan.scale} height={contentSize.height * plan.scale} />}
                     </svg>
                   </svg>

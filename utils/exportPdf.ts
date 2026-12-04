@@ -110,7 +110,16 @@ export function measureTreePdf(persons: ProcessedPerson[], families: FamilyGroup
   const width = Math.ceil(Math.max(maxX - minX, estimateTitleWidth(projectName)) + PADDING * 2)
   const height = Math.ceil(maxY - minY + PADDING * 2 + titleHeight)
 
-  return { positions, offsetX, offsetY, width, height, trailingPadding: PADDING - 2 }
+  const keepTogether = [...positions.values()].map(p => ({
+    x: p.x + offsetX - CARD_W / 2 - 2, y: p.y + offsetY - CARD_H / 2 - 2,
+    width: CARD_W + 4, height: CARD_H + 4,
+  }))
+  families.forEach(f => {
+    const box = marriageLabelBox(f, positions)
+    if (box) keepTogether.push({ x: box.left + offsetX - 2, y: box.top + offsetY - 2, width: box.width + 4, height: box.height + 4 })
+  })
+  keepTogether.push({ x: PADDING, y: PADDING - 48, width: estimateTitleWidth(projectName), height: 48 })
+  return { positions, offsetX, offsetY, width, height, trailingPadding: PADDING - 2, keepTogether }
 }
 
 /** 家系図全体をSVG文字列として組み立てる（純関数） */
@@ -292,7 +301,7 @@ export async function exportTreePdf(
   options: PdfExportOptions = DEFAULT_PDF_OPTIONS
 ): Promise<void> {
   const { svg, width, height } = buildTreeSvg(persons, families, projectName)
-  const plan = planPdfPages({ width, height, trailingPadding: PADDING - 2 }, options)
+  const plan = planPdfPages(measureTreePdf(persons, families, projectName), options)
 
   // 印刷解像度を確保しつつ、Canvasの上限（辺の長さ）を超えない範囲に抑える。
   // planのscaleはpt単位の配置倍率なので、描画解像度はその2倍を上限に取る
@@ -330,17 +339,15 @@ export async function exportTreePdf(
 
   // 分割出力。ptでのページ領域を、ラスタ画像上の画素領域に読み替えて切り出す
   const pxPerPt = rasterScale / plan.scale
-  const tileWidthPx = plan.contentWidth * pxPerPt
-  const tileHeightPx = plan.contentHeight * pxPerPt
 
   for (let row = 0; row < plan.rows; row++) {
     for (let column = 0; column < plan.columns; column++) {
       if (row > 0 || column > 0) pdf.addPage(options.paperSize, plan.orientation)
 
-      const sx = Math.floor(column * tileWidthPx)
-      const sy = Math.floor(row * tileHeightPx)
-      const sw = Math.ceil(tileWidthPx)
-      const sh = Math.ceil(tileHeightPx)
+      const sx = Math.floor(plan.xBreaks[column] * pxPerPt)
+      const sy = Math.floor(plan.yBreaks[row] * pxPerPt)
+      const sw = Math.ceil(plan.xBreaks[column + 1] * pxPerPt) - sx
+      const sh = Math.ceil(plan.yBreaks[row + 1] * pxPerPt) - sy
       if (sx >= canvas.width || sy >= canvas.height) continue
 
       const actualWidthPx = Math.min(sw, canvas.width - sx)

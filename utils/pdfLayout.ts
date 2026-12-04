@@ -46,6 +46,31 @@ export const DEFAULT_PDF_OPTIONS: PdfExportOptions = {
  */
 export const READABLE_SCALE_THRESHOLD = 0.6
 
+export interface PdfContentSize {
+  width: number
+  height: number
+  trailingPadding?: number
+  keepTogether?: Array<{ x: number; y: number; width: number; height: number }>
+}
+
+/** 文字やカードの途中で切らない境界を選ぶ。用紙より大きい要素だけは通常の分割に戻す。 */
+function pageBreaks(length: number, capacity: number, protectedRanges: Array<[number, number]>): number[] {
+  const result = [0]
+  while (result[result.length - 1] < length) {
+    const start = result[result.length - 1]
+    let end = Math.min(length, start + capacity)
+    const originalEnd = end
+    for (let i = 0; i <= protectedRanges.length; i++) {
+      const crossing = protectedRanges.filter(([a, b]) => a < end && b > end)
+      if (crossing.length === 0) break
+      end = Math.min(...crossing.map(([a]) => a))
+    }
+    if (end <= start) end = originalEnd
+    result.push(end)
+  }
+  return result
+}
+
 export interface PdfPagePlan {
   /** 用紙の実寸（pt）。向きの解決後 */
   pageWidth: number
@@ -60,6 +85,8 @@ export interface PdfPagePlan {
   columns: number
   rows: number
   pageCount: number
+  xBreaks: number[]
+  yBreaks: number[]
   /** 縮小しすぎて判読が難しい見込みか */
   isTooSmall: boolean
 }
@@ -69,7 +96,7 @@ export interface PdfPagePlan {
  * 図が空（幅か高さが0以下）の場合も1ページ分の計画を返す（呼び出し側で空PDFを作れる）。
  */
 export function planPdfPages(
-  contentSize: { width: number; height: number; trailingPadding?: number },
+  contentSize: PdfContentSize,
   options: PdfExportOptions
 ): PdfPagePlan {
   const paper = PAPER_SIZES[options.paperSize] ?? PAPER_SIZES.a4
@@ -112,6 +139,8 @@ export function planPdfPages(
       columns: 1,
       rows: 1,
       pageCount: 1,
+      xBreaks: [0, width * scale],
+      yBreaks: [0, height * scale],
       isTooSmall: scale < READABLE_SCALE_THRESHOLD,
     }
   }
@@ -123,8 +152,11 @@ export function planPdfPages(
   const trailingPadding = Math.max(0, contentSize.trailingPadding ?? 0)
   const scaledWidth = Math.max(1, width - trailingPadding) * scale
   const scaledHeight = Math.max(1, height - trailingPadding) * scale
-  const columns = Math.max(1, Math.ceil(scaledWidth / contentWidth))
-  const rows = Math.max(1, Math.ceil(scaledHeight / contentHeight))
+  const boxes = contentSize.keepTogether ?? []
+  const xBreaks = pageBreaks(scaledWidth, contentWidth, boxes.map(b => [b.x * scale, (b.x + b.width) * scale]))
+  const yBreaks = pageBreaks(scaledHeight, contentHeight, boxes.map(b => [b.y * scale, (b.y + b.height) * scale]))
+  const columns = xBreaks.length - 1
+  const rows = yBreaks.length - 1
 
   return {
     pageWidth,
@@ -136,6 +168,8 @@ export function planPdfPages(
     columns,
     rows,
     pageCount: columns * rows,
+    xBreaks,
+    yBreaks,
     // 分割時は指定倍率をそのまま使うため、縮小による判読不能は起きない
     isTooSmall: false,
   }
