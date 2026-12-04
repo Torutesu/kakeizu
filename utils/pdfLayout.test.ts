@@ -155,3 +155,11 @@ it('分割時は末尾の余白だけのページを作らず、描画が境界�
   const realContent = planPdfPages({ width: 1500, height: page.contentHeight + 80, trailingPadding: 78 }, options)
   expect(realContent.rows).toBe(2)
 })
+
+it('等倍分割の自動向きは婚姻日の下端だけの追加行を避ける', () => {
+  const plan = planPdfPages({ width: 3800, height: 1100, trailingPadding: 78 }, DEFAULT_PDF_OPTIONS)
+  expect(plan.orientation).toBe('portrait')
+  expect(plan.scale).toBe(1)
+  expect(plan.rows).toBe(1)
+  expect(plan.pageCount).toBe(5)
+})

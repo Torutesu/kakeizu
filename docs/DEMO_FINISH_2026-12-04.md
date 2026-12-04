@@ -12,11 +12,11 @@
 
 ## 公開確認
 
-公開環境の確認用管理者のセッションが切れていたため、Chromeのログインを利用者へ引き継いだ。
-ログイン後、新規の確認用案件で見本取り込みとPDF全ページの視認を行い、結果を追記する。
+最初に接続したChromeでは未ログインだったが、現在のChromeのdevプロファイルに確認用管理者のログインが残っていた。パスワード操作なしで継続。
 
 - 公開反映済み: `e1f84bf` / `dpl_E4miyNDUDFxCdms3Jzj6CAcQcF9J`、既存URLへのaliasとReadyを確認。
 - `/api/health`: HTTP200、ok / supabaseConfigured / realtimeEnabled / sampleOnly はtrue、region=hnd1、sampleModel=google/gemini-4-carbon、noTrainingConfirmed=false（維持）。
-- 未確認: 公開版での新規見本A/B取り込み、再読み込み後の保存、実PDFの全ページ視認と実容量。ログイン待ちのため、ローカル合格を公開版の操作確認済みとは扱わない。
+- 公開版の新規案件 `ed1f11b2-100e-46bd-935c-854cd90a48cc`（【確認用】春子統合・PDF改善 2026-12-04）でA・B成功。16人・7家族・春子1人・PDF2件、再読み込み後もsaved/version2。
+- 初回PDFは192,679バイトまで縮小したが、全6ページの視認で世代の重なりと婚姻日の下端だけの追加行を発見。G-107として追加修正し、改めて公開確認する。
 - 前版の確認用案件も今回まだ開いていない。既存の重複は自動では修正されない。
 - この作業では鍵を取得せず、`.env.qa.local`を作成していない。

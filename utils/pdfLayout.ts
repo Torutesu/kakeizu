@@ -84,6 +84,14 @@ export function planPdfPages(
         : 'portrait'
       : options.orientation
 
+  // 分割では縦横比より枚数を優先する。数pxだけはみ出して白紙に近い行が
+  // 増える場合は、用紙を回転して文字サイズを保ったまま収める。
+  if (options.orientation === 'auto' && options.mode === 'tile') {
+    const portrait = planPdfPages(contentSize, { ...options, orientation: 'portrait' })
+    const landscape = planPdfPages(contentSize, { ...options, orientation: 'landscape' })
+    if (portrait.pageCount !== landscape.pageCount) return portrait.pageCount < landscape.pageCount ? portrait : landscape
+  }
+
   const pageWidth = resolved === 'landscape' ? paper.height : paper.width
   const pageHeight = resolved === 'landscape' ? paper.width : paper.height
 
