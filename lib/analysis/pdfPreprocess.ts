@@ -1,5 +1,4 @@
 import '../server-guard'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import type { AnalysisPart } from './types'
 
@@ -16,8 +15,9 @@ export function resolvePdfPreprocessMode(value?: string): PdfPreprocessMode {
 export async function renderPdfPages(part: AnalysisPart, maxEdge: number, onlyPage?: number): Promise<AnalysisPart[]> {
   const bytes = Buffer.from(part.base64Data, 'base64')
   if (bytes.length > MAX_RENDERED_BYTES) throw new Error('PDF_INPUT_LIMIT')
-  const require = createRequire(path.join(process.cwd(), 'package.json'))
-  const root = path.dirname(require.resolve('pdfjs-dist/package.json'))
+  // 動的createRequireはNext.jsの本番ビルドでundefinedへ置換されるため使わない。
+  // next.configで追跡した外部パッケージの配置から資産パスを組み立てる。
+  const root = path.join(process.cwd(), 'node_modules/pdfjs-dist')
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const { createCanvas } = await import('@napi-rs/canvas')
   const task = getDocument({
