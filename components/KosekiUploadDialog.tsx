@@ -232,7 +232,11 @@ export function KosekiUploadDialog({
   }, [queue, processDocument])
 
   const handleClose = useCallback(() => {
-    if (isProcessing) return
+    if (isProcessing) {
+      // ダイアログだけ閉じ、進行中の保存・解析と途中結果の反映は続ける。
+      onClose()
+      return
+    }
     setQueue([])
     setIsDone(false)
     onClose()
@@ -254,7 +258,7 @@ export function KosekiUploadDialog({
           <DialogDescription>
             戸籍謄本のPDF・画像をまとめて取り込み、家系図データを自動抽出します。
             続けて並んだ画像はまとめて通しで読み取り、PDFは1件ずつ読み取ります。
-            複数の書類に登場する同一人物は自動的に1人に統合されます。
+            氏名と日付などで同一人物と確認できたものは統合し、不確かな候補は残します。
             ファイルは案件に紐づけて保存され、解析のため外部AIへ送信されます。
             OpenRouterを利用する構成では、OpenRouterを経由してGoogle VertexのGeminiへ送信します。
             学習不使用の条件を確認した経路を使用しますが、安全監視目的で保持される場合があります。
@@ -422,8 +426,8 @@ export function KosekiUploadDialog({
           )}
 
           <div className="flex justify-between">
-            <Button variant="outline" onClick={handleClose} disabled={isProcessing}>
-              {isDone ? '閉じる' : 'キャンセル'}
+            <Button variant="outline" onClick={handleClose} data-view-draft>
+              {isProcessing ? '下書きを見ながら待つ' : isDone ? '閉じる' : 'キャンセル'}
             </Button>
             <Button
               data-process-koseki
