@@ -118,6 +118,9 @@ function fillPerson(existing: PersonData, incoming: PersonData): PersonData {
     name_original: existing.name_original ?? incoming.name_original ?? null,
     // 出典は合算する。同じ人物が複数の書類に登場するため、1つに絞ると根拠が欠ける
     source_file_ids: unionIds(existing.source_file_ids, incoming.source_file_ids),
+    extraction_mode: existing.extraction_mode ?? incoming.extraction_mode,
+    extraction_notes: unionIds(existing.extraction_notes, incoming.extraction_notes),
+    extracted_evidence: unionIds(existing.extracted_evidence, incoming.extracted_evidence),
     source_pages: [...new Map([...(existing.source_pages ?? []), ...(incoming.source_pages ?? [])].map(page => [`${page.fileId}:${page.page}`, page])).values()],
     // 読み取り失敗は、片方でも読めていれば解消したものとして扱う。
     // 改製・転籍で同じ人物が複数の書類に出るため、読めた書類の値が既に入っている
@@ -181,7 +184,9 @@ export function mergeFamilyTreeData(
     const candidates = byName.get(nameKey(incomingPerson)) ?? []
     const strictMatch = candidates.find(candidate => isSamePerson(candidate, incomingPerson))
     // ルール4: 片方の生年不明でも候補が一意なら同一とみなす
-    const match = strictMatch ?? findOnlyCandidateMatch(candidates, incomingPerson)
+    const factual = incomingPerson.extraction_mode === 'facts' || candidates.some(p => p.extraction_mode === 'facts')
+    const fullDateMatches = candidates.filter(p => /^\d{4}-\d{2}-\d{2}$/.test(p.birth?.date ?? '') && p.birth.date === incomingPerson.birth?.date && (!p.sex || !incomingPerson.sex || p.sex === incomingPerson.sex))
+    const match = factual ? (fullDateMatches.length === 1 ? fullDateMatches[0] : null) : strictMatch ?? findOnlyCandidateMatch(candidates, incomingPerson)
 
     if (match) {
       const merged = fillPerson(match, incomingPerson)

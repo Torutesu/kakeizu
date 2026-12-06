@@ -1,6 +1,7 @@
 import { FamilyTreeData } from '../utils/familyDataProcessor'
 
 export interface KosekiAnalysisResult {
+  progress?: { completed: number; total: number }
   pending?: boolean
   continue?: boolean
   success: boolean
@@ -43,7 +44,8 @@ function stampSourceFiles(data: FamilyTreeData, fileIds: string[]): FamilyTreeDa
 export async function analyzeStoredKoseki(
   projectId: string,
   fileId: string,
-  options?: AnalyzeOptions
+  options?: AnalyzeOptions,
+  onPartial?: (data: FamilyTreeData, progress?: { completed: number; total: number }) => void
 ): Promise<KosekiAnalysisResult> {
   try {
     let response = await fetch('/api/analyze-koseki', {
@@ -52,6 +54,7 @@ export async function analyzeStoredKoseki(
       body: JSON.stringify({ projectId, fileId, ...options }),
     })
     // 解析はサーバーで続く。画面を閉じても戸籍一覧から同じ結果を取得できる。
+    let delivered = -1
     const deadline = Date.now() + 6 * 60 * 60_000
     while ([202, 429].includes(response.status) && Date.now() < deadline) {
       if (response.status === 429) {
@@ -62,6 +65,10 @@ export async function analyzeStoredKoseki(
         continue
       }
       const status = await response.json() as KosekiAnalysisResult
+      if (status.data && status.progress && status.progress.completed > delivered) {
+        delivered = status.progress.completed
+        onPartial?.(stampSourceFiles(status.data, status.fileIds ?? [fileId]), status.progress)
+      }
       if (status.continue) {
         response = await fetch('/api/analyze-koseki', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId, fileId, ...options, force: false }) })
         continue

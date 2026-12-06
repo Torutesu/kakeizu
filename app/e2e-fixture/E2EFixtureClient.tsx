@@ -5,6 +5,8 @@ import { FamilyTree } from '@/components/FamilyTree'
 import { IssuesPanel } from '@/components/IssuesPanel'
 import { RegistriesPanel } from '@/components/RegistriesPanel'
 import { PdfExportDialog } from '@/components/PdfExportDialog'
+import { KosekiFilesPanel } from '@/components/KosekiFilesPanel'
+import { mergeFamilyTreeData } from '@/utils/mergeFamilyData'
 import { KosekiUploadDialog } from '@/components/KosekiUploadDialog'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
@@ -90,6 +92,9 @@ const FIXTURE: FamilyTreeData = {
 }
 
 export function E2EFixtureClient() {
+  const [draftMode, setDraftMode] = useState(false)
+  const [draft, setDraft] = useState<FamilyTreeData>({ people: [], families: [] })
+  useEffect(() => setDraftMode(new URLSearchParams(window.location.search).has('draft')), [])
   const initial = processFamilyData(FIXTURE)
   const [selected, setSelected] = useState<ProcessedPerson | null>(null)
   const [focus, setFocus] = useState<{ id: string; requestId: number } | null>(null)
@@ -130,6 +135,14 @@ export function E2EFixtureClient() {
         ],
       ])
     )
+
+  if (draftMode) {
+    const processed = processFamilyData(draft)
+    return <div data-hydrated={isReady ? 'true' : undefined} className="flex h-screen">
+      <aside className="w-80"><KosekiFilesPanel projectId="fixture" files={[{ id:'sample',projectId:'fixture',storagePath:'sample.pdf',fileName:'架空の確認資料.pdf',fileSize:100,mimeType:'application/pdf',analysisStatus:'pending',analysisError:null,analysisModel:null,analyzedAt:null,personCount:null,familyCount:null,createdAt:new Date().toISOString(),documentGroupId:'sample',pageNumber:1 }]} isLoading={false} canEdit isAdmin onRemove={async()=>{}} onRefresh={async()=>{}} onDataExtracted={data=>setDraft(prev=>mergeFamilyTreeData(prev,data).data)} /></aside>
+      <main className="relative flex-1"><FamilyTree persons={processed.persons} families={processed.families} selectedPerson={selected} onPersonSelect={setSelected}/></main>
+    </div>
+  }
 
   return (
     <div className="w-screen h-screen flex" data-hydrated={isReady ? 'true' : undefined}>

@@ -188,7 +188,7 @@ export function KosekiUploadDialog({
 
       indexes.forEach(index => updateQueueItem(index, { status: 'analyzing' }))
       // 束のどのファイルを指定しても、サーバー側が束ごとまとめて解析する
-      const result = await analyzeStoredKoseki(projectId, firstFileId as string)
+      const result = await analyzeStoredKoseki(projectId, firstFileId as string, undefined, data => { if (data.people.length || data.families.length) onDataExtracted(data) })
       onFilesChanged()
 
       if (result.data) onDataExtracted(result.data)

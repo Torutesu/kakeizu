@@ -67,6 +67,11 @@ export function KosekiFilesPanel({
 }: KosekiFilesPanelProps) {
   const [busyFileId, setBusyFileId] = useState<string | null>(null)
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; failed: number } | null>(null)
+  const [pageProgress, setPageProgress] = useState<{ completed: number; total: number } | null>(null)
+  const acceptPartial = (data: FamilyTreeData, progress?: { completed: number; total: number }) => {
+    if (data.people.length || data.families.length) onDataExtracted(data)
+    if (progress) setPageProgress(progress)
+  }
   const { confirm, confirmDialog } = useConfirm()
 
   const handleDownload = async (file: KosekiFile) => {
@@ -83,8 +88,9 @@ export function KosekiFilesPanel({
 
   const handleReanalyze = async (file: KosekiFile, options?: AnalyzeOptions) => {
     setBusyFileId(file.id)
+    setPageProgress(null)
     try {
-      const result = await analyzeStoredKoseki(projectId, file.id, options)
+      const result = await analyzeStoredKoseki(projectId, file.id, options, acceptPartial)
       await onRefresh()
       if (result.data) onDataExtracted(result.data)
       if (result.success && result.data) {
@@ -109,7 +115,8 @@ export function KosekiFilesPanel({
     let failed = 0, done = 0
     try {
       for (const file of groups) {
-        const result = await analyzeStoredKoseki(projectId, file.id)
+        setPageProgress(null)
+        const result = await analyzeStoredKoseki(projectId, file.id, undefined, acceptPartial)
         if (result.data) onDataExtracted(result.data)
         if (!result.success) failed++
         done++
@@ -154,8 +161,9 @@ export function KosekiFilesPanel({
         戸籍ファイル{files.length > 0 && `（${files.length}件）`}
       </h3>
 
-      {files.length > 0 && <p className="mb-3 text-xs text-muted-foreground">画面を閉じた後も開始済みの解析は続きます。各書類の「続きから取り込む」で保存済み結果を取り込めます。未開始の書類は再開時に解析します。</p>}
+      {files.length > 0 && <p className="mb-3 text-xs text-muted-foreground">読めたページから下書きに反映します。不明点は原本で確認してください。画面を閉じると開始済みの処理まで保存されます。残りは「続きから取り込む」で再開できます。</p>}
       {canEdit && files.length > 0 && <Button data-resume-koseki-all className="mb-3" size="sm" variant="outline" disabled={busyFileId !== null || isLoading} onClick={handleResumeAll}>{busyFileId === 'batch' ? '順に取り込み中…' : '全書類の下書きを順に取り込む'}</Button>}
+      {busyFileId && pageProgress && <p data-analysis-pages data-completed={pageProgress.completed} data-total={pageProgress.total} className="mb-3 text-xs">{pageProgress.total}ページ中 {pageProgress.completed}ページ読み取り済み。読めた内容を下書きへ反映しています。</p>}
       {batchProgress && <p data-batch-progress data-completed={batchProgress.done} data-failed={batchProgress.failed} className="mb-3 text-sm">{batchProgress.total}通中 {batchProgress.done}通処理済み・成功 {batchProgress.done - batchProgress.failed}通・失敗 {batchProgress.failed}通</p>}
       {isLoading ? (
         <div className="flex justify-center py-4">

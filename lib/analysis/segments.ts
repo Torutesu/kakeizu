@@ -4,22 +4,22 @@ import { renderPdfPages, countPdfPages, MAX_RENDERED_PAGES } from './pdfPreproce
 import type { AnalysisInput, AnalysisPart } from './types'
 
 export interface AnalysisSegment { part: number; page: number; tile: number }
-export interface SegmentProgress { planning?: boolean; remaining: AnalysisSegment[]; failed: AnalysisSegment[]; completed: number; total: number }
+export interface SegmentProgress { planning?: boolean; factsMode?: boolean; remaining: AnalysisSegment[]; failed: AnalysisSegment[]; completed: number; total: number }
 
 /** 原本は保管したまま、読取対象を重なり付きの領域へ分ける。別会社のOCRは使わない。 */
-export async function planSegments(input: AnalysisInput): Promise<SegmentProgress> {
+export async function planSegments(input: AnalysisInput, pagesOnly = false): Promise<SegmentProgress> {
   const remaining: AnalysisSegment[] = []
   for (let part = 0; part < input.parts.length; part++) {
     const source = input.parts[part]
     const count = source.mimeType === 'application/pdf' ? await countPdfPages(source) : 1
-    if (remaining.length / 4 + count > MAX_RENDERED_PAGES) throw Error('PDF_PAGE_LIMIT')
-    for (let page = 1; page <= count; page++) for (let tile = 0; tile < 4; tile++) remaining.push({ part, page, tile })
+    if (remaining.length / (pagesOnly ? 1 : 4) + count > MAX_RENDERED_PAGES) throw Error('PDF_PAGE_LIMIT')
+    for (let page = 1; page <= count; page++) for (let tile = pagesOnly ? -1 : 0; tile < (pagesOnly ? 0 : 4); tile++) remaining.push({ part, page, tile })
   }
-  return { remaining, failed: [], completed: 0, total: remaining.length }
+  return { ...(pagesOnly ? { factsMode: true } : {}), remaining, failed: [], completed: 0, total: remaining.length }
 }
 
 export async function segmentInput(input: AnalysisInput, segment: AnalysisSegment): Promise<AnalysisInput> {
-  if (!Number.isInteger(segment.part) || !Number.isInteger(segment.page) || !Number.isInteger(segment.tile) || segment.tile < 0 || segment.tile > 3) throw Error('INVALID_SEGMENT')
+  if (!Number.isInteger(segment.part) || !Number.isInteger(segment.page) || !Number.isInteger(segment.tile) || segment.tile < -1 || segment.tile > 3) throw Error('INVALID_SEGMENT')
   const source = input.parts[segment.part]
   if (!source) throw Error('INVALID_SEGMENT')
   const pages = source.mimeType === 'application/pdf' ? await renderPdfPages(source, 2600, segment.page) : [source]
@@ -27,6 +27,7 @@ export async function segmentInput(input: AnalysisInput, segment: AnalysisSegmen
   if (!page) throw Error('INVALID_SEGMENT')
   const bytes = Buffer.from(page.base64Data, 'base64')
   const normalized = await sharp(bytes).rotate().png().toBuffer()
+  if (segment.tile === -1) return { parts: [{ mimeType: 'image/png', base64Data: normalized.toString('base64') }] }
   const { width, height } = await sharp(normalized).metadata()
   if (!width || !height) throw Error('INVALID_SEGMENT')
   const left = segment.tile % 2 === 0 ? 0 : Math.floor(width * 0.4)

@@ -36,9 +36,15 @@ const KANJI_DIGITS: Record<string, number> = {
   〇: 0, 零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
 }
 
+// 原文は保存側で維持し、計算時だけ戸籍の大字を通常の漢数字へ置き換える。
+function normalizeNumerals(text: string): string {
+  const table: Record<string,string> = { 壱:'一',壹:'一',弐:'二',貳:'二',弍:'二',参:'三',參:'三',肆:'四',伍:'五',陸:'六',漆:'七',柒:'七',捌:'八',玖:'九',拾:'十',廿:'二十',卅:'三十' }
+  return text.replace(/[壱壹弐貳弍参參肆伍陸漆柒捌玖拾廿卅]/g,char=>table[char])
+}
+
 /** 「三十七」「十」「五」「2」「元」などを数値にする。読めなければnull */
 export function parseJapaneseNumber(text: string): number | null {
-  const trimmed = text.trim()
+  const trimmed = normalizeNumerals(text).trim()
   if (trimmed === '') return null
   if (trimmed === '元') return 1
 
@@ -100,7 +106,7 @@ const ERA_PATTERN = new RegExp(
 export function parseWareki(text: string | null | undefined): WarekiParseResult {
   if (!text) return { date: null, error: null }
 
-  const match = ERA_PATTERN.exec(text)
+  const match = ERA_PATTERN.exec(normalizeNumerals(text))
   if (!match) return { date: null, error: null }
 
   const era = match[1] as EraName

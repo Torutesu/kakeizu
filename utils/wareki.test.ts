@@ -133,3 +133,10 @@ describe('toWarekiLabel（家系図に西暦と並べて出す元号）', () => 
     expect(toWarekiLabel(null)).toBeNull()
   })
 })
+
+it('戸籍の大字を日付計算に使い、拾日を日不明として落とさない', () => {
+  expect(parseWareki('明治参拾五年五月拾日').date).toMatchObject({ year: 1902, month: 5, day: 10 })
+  expect(parseWareki('明治四拾年弐月参日').date).toMatchObject({ year: 1907, month: 2, day: 3 })
+  expect(parseWareki('昭和弐年拾月六日').date).toMatchObject({ year: 1927, month: 10, day: 6 })
+  expect(parseWareki('昭和五年四月拾五日').date).toMatchObject({ year: 1930, month: 4, day: 15 })
+})

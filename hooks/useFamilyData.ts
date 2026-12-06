@@ -731,14 +731,14 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
 
   // 候補値は自動採用しない。原本照合後に現在の値を採用した操作をUndo可能な履歴へ残す。
   const confirmSourceIssue = useCallback((issue: ConsistencyIssue) => {
-    if (!canEdit || issue.code !== 'source_date_conflict') return
+    if (!canEdit || !['source_date_conflict', 'draft_pending', 'draft_relation_pending'].includes(issue.code)) return
     const state = currentStateRef.current
     const key = canonicalJson(issue)
     const remaining = (state.crossCheckIssues ?? []).filter(value => canonicalJson(value) !== key)
     const data = toFamilyTreeData(state.persons, state.families, remaining, state.registries)
     const processed = processFamilyData(data)
     pushState({ ...state, persons: processed.persons, families: processed.families, issues: processed.issues,
-      crossCheckIssues: remaining }, '原本を照合して現在の日付を採用')
+      crossCheckIssues: remaining }, '原本を照合して指摘を確認済みにした')
   }, [canEdit, pushState])
 
   // 現在のデータを可搬性のあるFamilyTreeData形式で取得（書き出し用）

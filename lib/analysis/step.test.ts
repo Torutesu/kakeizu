@@ -11,14 +11,12 @@ const a = { part: 0, page: 1, tile: 0 }, b = { part: 0, page: 1, tile: 1 }
 const initial: SegmentProgress = { remaining: [a,b], failed: [], completed: 0, total: 2 }
 beforeEach(() => { vi.clearAllMocks(); vi.stubEnv('OPENROUTER_PRODUCTION_MODEL', 'fixed') })
 afterEach(() => vi.unstubAllEnvs())
-it('時間切れの直後には重いPDF展開をせず、次回に計画する', async () => {
-  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: 'TIMEOUT' })
+it('最初にページ計画だけ保存し、家系図全体の解析を開始しない', async () => {
+  vi.mocked(planSegments).mockResolvedValue({ ...initial, factsMode: true })
   const first = await runAnalysisStep(input, null, null, ['f'])
-  expect(first).toMatchObject({ continue: true, progress: { planning: true } })
-  expect(planSegments).not.toHaveBeenCalled()
-  vi.mocked(planSegments).mockResolvedValue(initial)
-  expect(await runAnalysisStep(input, first.data!, first.progress!, ['f'])).toMatchObject({ continue: true, progress: initial })
-  expect(runKosekiAnalysis).toHaveBeenCalledTimes(1)
+  expect(first).toMatchObject({ continue: true, progress: { factsMode: true } })
+  expect(planSegments).toHaveBeenCalledWith(input, true)
+  expect(runKosekiAnalysis).not.toHaveBeenCalled()
 })
 it('途中の失敗を残して次の領域を読み、再開時は失敗領域だけを再送する', async () => {
   vi.mocked(runKosekiAnalysis).mockResolvedValueOnce({ success: false, error: 'TIMEOUT' })
@@ -38,7 +36,7 @@ it('途中の失敗を残して次の領域を読み、再開時は失敗領域�
 })
 it('学習不使用の未確認や料金制限では領域解析を開始しない', async () => {
   vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: 'POLICY_DENIED' })
-  const result = await runAnalysisStep(input, null, null, ['f'])
+  const result = await runAnalysisStep(input, null, initial, ['f'])
   expect(result.continue).toBeUndefined()
   expect(planSegments).not.toHaveBeenCalled()
 })

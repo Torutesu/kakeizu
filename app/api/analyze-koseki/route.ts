@@ -158,14 +158,14 @@ async function handle(request: NextRequest, readOnly: boolean) {
       const { data: allowed, error } = await supabase.rpc('can_modify_koseki_file', { p_file: id })
       if (error || allowed !== true) return NextResponse.json({ success: false, error: '原本を利用する権限または保管期間を確認してください' }, { status: 403 })
     }
-    const inputKey = createHash('sha256').update(canonicalJson({ revision: 2, groupRows, override: override ?? null,
+    const inputKey = createHash('sha256').update(canonicalJson({ revision: 3, groupRows, override: override ?? null,
       configuration: Object.fromEntries(['OPENROUTER_PRODUCTION_MODEL', 'OPENROUTER_SAMPLE_MODEL', 'GEMINI_MODEL', 'ANALYSIS_PROVIDER', 'ANALYSIS_ENSEMBLE', 'AI_SAMPLE_ONLY', 'AI_NO_TRAINING_CONFIRMED', 'OPENROUTER_SAFETY_RETENTION_ACCEPTED'].map(key => [key, process.env[key] ?? null])),
     })).digest('hex')
-    const present = (job: { status: string; result: unknown; error: string | null; lease_until: string; input_key: string; progress?: unknown }) => {
-      if (job.status === 'running' && new Date(job.lease_until).getTime() > Date.now()) return NextResponse.json({ success: false, pending: true }, { status: 202 })
+    const present = (job: { status: string; result: unknown; error: string | null; lease_until: string; input_key: string; progress?: { completed?: number; total?: number } }) => {
+      if (job.status === 'running' && new Date(job.lease_until).getTime() > Date.now()) return NextResponse.json({ success: false, pending: true, ...(job.input_key === inputKey ? { data: job.result, fileIds, progress: job.progress } : {}) }, { status: 202 })
       if (job.input_key !== inputKey) return NextResponse.json({ success: false, error: '原本または設定が変わりました。戸籍一覧から再開してください。' }, { status: 422 })
       if (job.status === 'success' && job.input_key === inputKey) return NextResponse.json({ success: true, data: job.result, fileIds })
-      if (job.status === 'queued') return NextResponse.json({ success: false, pending: true, continue: true }, { status: 202 })
+      if (job.status === 'queued') return NextResponse.json({ success: false, pending: true, continue: true, data: job.result, fileIds, progress: job.progress }, { status: 202 })
       return NextResponse.json({ success: false, data: job.result, fileIds, error: job.error ?? '処理が中断されました。戸籍一覧から再開してください。' }, { status: 422 })
     }
     if (readOnly) {
