@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -17,6 +17,7 @@ interface MergePersonsDialogProps {
   candidates: MergeCandidate[]
   /** 起点の人物。選択中の人物があればその人を残す側にする */
   basePerson: ProcessedPerson | null
+  renderSources?: (person: ProcessedPerson) => ReactNode
   onMerge: (keepId: string, dropId: string) => void
 }
 
@@ -42,6 +43,7 @@ export function MergePersonsDialog({
   candidates,
   basePerson,
   onMerge,
+  renderSources,
 }: MergePersonsDialogProps) {
   const [query, setQuery] = useState('')
 
@@ -72,6 +74,16 @@ export function MergePersonsDialog({
     onMerge(keepId, dropId)
     onClose()
   }
+
+  const evidence = (person: ProcessedPerson) => <div data-merge-evidence={person.id} className="min-w-0 rounded border p-2 text-xs space-y-2">
+    <p className="font-medium">{person.displayName}（{person.name?.surname ? '氏名の記載あり' : '姓は未確定'}）</p>
+    <p>{describe(person)}</p>
+    <p>原文：生 {person.birth?.original_date || '記載なし'} ／ 没 {person.death?.original_date || '記載なし'}</p>
+    {renderSources?.(person)}
+    <details><summary>関係の根拠・保留事項（原本照合前）</summary>
+      <ul>{[...new Set([...(person.extracted_evidence ?? []), ...(person.extraction_notes ?? [])])].map((text, index) => <li key={index}>{text}</li>)}</ul>
+    </details>
+  </div>
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
@@ -108,6 +120,7 @@ export function MergePersonsDialog({
                   return (
                     <li
                       key={`${candidate.keepId}:${candidate.dropId}`}
+                      data-merge-candidate
                       className="border border-border rounded-lg p-3"
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -132,6 +145,7 @@ export function MergePersonsDialog({
                           まとめる
                         </Button>
                       </div>
+                      <div className="grid sm:grid-cols-2 gap-2 mt-3">{evidence(keep)}{evidence(drop)}</div>
                     </li>
                   )
                 })}
@@ -160,12 +174,13 @@ export function MergePersonsDialog({
                   {searchResults.map(person => (
                     <li
                       key={person.id}
-                      className="flex items-center justify-between gap-3 border border-border rounded-lg p-3"
+                      className="space-y-3 border border-border rounded-lg p-3"
                     >
                       <div className="min-w-0">
                         <p className="text-sm text-foreground truncate">{person.displayName}</p>
                         <p className="text-xs text-muted-foreground">{describe(person)}</p>
                       </div>
+                      <div className="grid sm:grid-cols-2 gap-2">{evidence(basePerson)}{evidence(person)}</div>
                       <Button
                         size="sm"
                         variant="outline"

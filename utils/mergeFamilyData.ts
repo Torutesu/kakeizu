@@ -101,6 +101,7 @@ function mergeUnreadable(existing: PersonData, incoming: PersonData): Unreadable
 function fillPerson(existing: PersonData, incoming: PersonData): PersonData {
   return {
     ...existing,
+    merged_from_ids: [...new Set([...(existing.merged_from_ids ?? []), ...(incoming.merged_from_ids ?? []), ...(existing.id !== incoming.id ? [incoming.id] : [])])],
     generation: existing.generation ?? incoming.generation,
     sex: existing.sex ?? incoming.sex,
     birth: {
@@ -143,7 +144,7 @@ export function mergeFamilyTreeData(
   incoming: FamilyTreeData
 ): MergeResult {
   const people: PersonData[] = existing.people.map(p => ({ ...p }))
-  const byId = new Map(people.map(p => [p.id, p]))
+  const byId = new Map(people.flatMap(p => [p.id, ...(p.merged_from_ids ?? [])].map(id => [id, p] as const)))
   const byName = new Map<string, PersonData[]>()
   people.forEach(p => {
     const key = nameKey(p)
@@ -160,7 +161,7 @@ export function mergeFamilyTreeData(
   const replaceInPlace = (target: PersonData, merged: PersonData) => {
     const index = people.findIndex(p => p.id === target.id)
     if (index !== -1) people[index] = merged
-    byId.set(merged.id, merged)
+    for (const id of [merged.id, ...(merged.merged_from_ids ?? [])]) byId.set(id, merged)
     const list = byName.get(nameKey(merged))
     if (list) {
       const nameIndex = list.findIndex(p => p.id === merged.id)

@@ -620,7 +620,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
       {
         persons: result.persons,
         families: result.families,
-        crossCheckIssues,
+        crossCheckIssues: (crossCheckIssues ?? []).map(issue => ({ ...issue, personIds: [...new Set(issue.personIds.map(id => id === dropId ? keepId : id))] })),
         registries: result.registries,
       },
       `${drop.displayName}を${keep.displayName}にまとめる`

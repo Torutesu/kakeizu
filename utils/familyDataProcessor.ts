@@ -41,6 +41,8 @@ export interface PersonData {
   unreadable?: UnreadableField[]
   // 読み取り元の戸籍ファイルのid。記載の根拠にあたるための手掛かり
   source_file_ids?: string[]
+  /** 人が統合した元ID。後続ページの途中結果で同じ人物を復活させない。 */
+  merged_from_ids?: string[]
   extraction_mode?: 'facts'
   extraction_notes?: string[]
   extracted_evidence?: string[]
@@ -288,6 +290,7 @@ export function toFamilyTreeData(
     ...(person.source_file_ids && person.source_file_ids.length > 0
       ? { source_file_ids: person.source_file_ids }
       : {}),
+    ...(person.merged_from_ids?.length ? { merged_from_ids: person.merged_from_ids } : {}),
     ...(person.extraction_mode ? { extraction_mode: person.extraction_mode, extraction_notes: person.extraction_notes, extracted_evidence: person.extracted_evidence } : {}),
     ...(person.source_pages?.length ? { source_pages: person.source_pages } : {}),
     ...(person.manualPosition ? { position: { x: person.x, y: person.y } } : {}),

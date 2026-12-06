@@ -26,6 +26,16 @@ function makeFamily(overrides: Partial<FamilyData> & { id: string; parents: stri
 const empty: FamilyTreeData = { people: [], families: [] }
 
 describe('mergeFamilyTreeData: 人物の名寄せ', () => {
+  it('手動統合後の途中結果を再受信しても統合元を復活させず関係を統合先へ向ける', () => {
+    const existing: FamilyTreeData = { people: [makePerson({ id: 'keep', merged_from_ids: ['drop'] })], families: [] }
+    const incoming: FamilyTreeData = { people: [makePerson({ id: 'drop', name: { surname: '', given_name: '別表記' }, death: { date: '2000-01-01', original_date: null, place: null } }), makePerson({ id: 'child', name: { surname: '甲野', given_name: '子' } })], families: [makeFamily({ id: 'relation', parents: ['drop'], children: ['child'] })] }
+    const result = mergeFamilyTreeData(existing, incoming).data
+    expect(result.people.map(p => p.id)).toEqual(['keep', 'child'])
+    expect(result.people[0].death.date).toBe('2000-01-01')
+    expect(result.people[0].merged_from_ids).toContain('drop')
+    expect(result.families[0].parents).toEqual(['keep'])
+    expect(mergeFamilyTreeData(result, incoming).data.people).toHaveLength(2)
+  })
   it('IDが一致する人物は統合され、欠けているフィールドが補完される', () => {
     const existing: FamilyTreeData = {
       people: [makePerson({ id: 'p1', birth: { original_date: null, date: '1881-06-29', place: null } })],

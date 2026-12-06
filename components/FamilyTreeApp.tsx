@@ -1035,6 +1035,12 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
         onClose={() => setIsMergePersonsOpen(false)}
         persons={persons}
         candidates={mergeCandidates}
+        renderSources={person => <div className="flex flex-wrap gap-1">{(person.source_file_ids ?? []).flatMap(id => {
+          const file = kosekiFiles.find(item => item.id === id)
+          if (!file) return []
+          const pages = [...new Set((person.source_pages ?? []).filter(source => source.fileId === id).map(source => source.page))]
+          return (pages.length ? pages : [undefined]).map(page => <Button key={`${id}:${page}`} size="sm" variant="outline" disabled={!canOpenKosekiFile(file, isAdmin)} onClick={() => handleOpenSource({ ...file, sourcePage: page })}>{file.fileName}{page ? `（${page}ページ）` : ''}</Button>)
+        })}</div>}
         basePerson={selectedPerson ?? null}
         onMerge={(keepId, dropId) => {
           mergePersons(keepId, dropId)

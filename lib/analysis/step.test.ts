@@ -40,3 +40,21 @@ it('学習不使用の未確認や料金制限では領域解析を開始しな�
   expect(result.continue).toBeUndefined()
   expect(planSegments).not.toHaveBeenCalled()
 })
+it('時間切れの全ページを4領域に分け、成功ページは読み直さない', async () => {
+  const whole = { part: 0, page: 2, tile: -1 }
+  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: 'TIMEOUT' })
+  const result = await runAnalysisStep(input, empty, { factsMode: true, remaining: [whole], failed: [], completed: 1, total: 2 }, ['f'])
+  expect(result.continue).toBe(true)
+  expect(result.progress).toMatchObject({ completed: 1, total: 5, failed: [], remaining: [0,1,2,3].map(tile => ({...whole,tile})) })
+  expect(result.error).toBeUndefined()
+})
+it('分割後の失敗は再分割せず保留し、料金制限でも分割しない', async () => {
+  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: 'TIMEOUT' })
+  const result = await runAnalysisStep(input, empty, { ...initial, factsMode: true, remaining: [a], total: 1 }, ['f'])
+  expect(result.continue).toBe(false)
+  expect(result.progress?.failed).toEqual([a])
+  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: 'RATE_LIMIT' })
+  const denied = await runAnalysisStep(input, empty, { factsMode: true, remaining: [{...a,tile:-1}], failed: [], completed: 0, total: 1 }, ['f'])
+  expect(denied.continue).toBeUndefined()
+  expect(denied.progress?.total).toBe(1)
+})

@@ -37,6 +37,13 @@ export async function runAnalysisStep(input: AnalysisInput, previous: FamilyTree
   if (!segment) return { data: previous ?? { people: [], families: [] }, progress }
   const result = await runKosekiAnalysis(input, override, true, segment, progress.factsMode ?? false)
   if (!result.success && !/TIMEOUT|MAX_TOKENS|PROVIDER_ERROR|UNAVAILABLE|NOT_STOPPED|INVALID_SCHEMA/.test(result.error)) return { data: previous ?? { people: [], families: [] }, progress, error: analysisUserMessage(result.error) }
+  // 長いページを同じ条件で繰り返さず、一度だけ4領域に分割する。
+  // ここでは計画だけ保存し、残り40秒程度の関数内で次のAI処理を始めない。
+  if (!result.success && progress.factsMode && segment.tile === -1 && /TIMEOUT|MAX_TOKENS/.test(result.error)) {
+    const tiles = [0, 1, 2, 3].map(tile => ({ ...segment, tile }))
+    return { data: previous ?? { people: [], families: [] }, continue: true,
+      progress: { ...progress, remaining: [...rest, ...tiles], failed, total: progress.total + 3 } }
+  }
   let data = previous ?? { people: [], families: [] }
   if (result.success) {
     const sourced = { ...result.data, people: result.data.people.map(person => ({ ...person,
@@ -46,6 +53,6 @@ export async function runAnalysisStep(input: AnalysisInput, previous: FamilyTree
   } else failed = [...failed, segment]
   const next = { factsMode: progress.factsMode, remaining: rest, failed, completed: progress.completed + (result.success ? 1 : 0), total: progress.total }
   return { data, progress: next, continue: rest.length > 0,
-    ...(rest.length === 0 && failed.length ? { error: `${progress.total}${progress.factsMode ? 'ページ' : '領域'}中${failed.length}${progress.factsMode ? 'ページ' : '領域'}を読み取れませんでした。成功分は下書きに取り込みました。再開すると未完了の部分だけを再試行します。` } : {}),
+    ...(rest.length === 0 && failed.length ? { error: `${progress.total}読取単位中${failed.length}領域を読み取れませんでした。成功分は下書きに取り込みました。再開すると未完了の部分だけを再試行します。` } : {}),
     model: result.success ? `${result.provider}/${result.model}` : undefined }
 }

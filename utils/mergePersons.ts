@@ -83,6 +83,10 @@ export function findMergeCandidates(
       const aSurname = a.name?.surname ?? ''
       const bSurname = b.name?.surname ?? ''
 
+      if (!aGiven.trim() || aGiven !== bGiven) continue
+      if (a.sex && b.sex && a.sex !== b.sex) continue
+      // 確定した年月日が違うものは候補の先頭へ勧めない。必要なら手動検索で照合する。
+      if ([['birth', a.birth?.date, b.birth?.date], ['death', a.death?.date, b.death?.date]].some(([, x, y]) => x && y && /^\d{4}-\d{2}-\d{2}$/.test(x) && /^\d{4}-\d{2}-\d{2}$/.test(y) && x !== y)) continue
       let reason: string | null = null
 
       if (
@@ -101,6 +105,8 @@ export function findMergeCandidates(
         reason = '氏名が一致し、双方の生年が不明です'
       }
 
+      if (!reason && sameName(a, b) && a.birth?.date && a.birth.date === b.birth?.date) reason = '氏名と生年月日が一致します。出典を照合してください'
+      if (!reason && (!aSurname || !bSurname)) reason = '名が一致し、片方の姓が未確定です。別人の可能性もあるため原本の関係・日付を照合してください'
       if (!reason) continue
 
       const [keep, drop] = richness(a) >= richness(b) ? [a, b] : [b, a]
@@ -155,6 +161,7 @@ export function mergePersonsInState(
 
   const merged: ProcessedPerson = {
     ...keep,
+    merged_from_ids: [...new Set([...(keep.merged_from_ids ?? []), drop.id, ...(drop.merged_from_ids ?? [])])],
     sex: keep.sex ?? drop.sex,
     name: {
       surname: keep.name?.surname || drop.name?.surname || '',
@@ -175,6 +182,10 @@ export function mergePersonsInState(
       keep.relation_to_family_head ?? drop.relation_to_family_head ?? null,
     unreadable: mergeUnreadable(keep, drop),
     source_file_ids: union(keep.source_file_ids, drop.source_file_ids),
+    source_pages: [...new Map([...(keep.source_pages ?? []), ...(drop.source_pages ?? [])].map(page => [`${page.fileId}:${page.page}`, page])).values()],
+    extraction_mode: keep.extraction_mode ?? drop.extraction_mode,
+    extraction_notes: union(keep.extraction_notes, drop.extraction_notes),
+    extracted_evidence: union(keep.extracted_evidence, drop.extracted_evidence),
   }
   merged.displayName = buildDisplayName(merged.name)
 
@@ -184,8 +195,8 @@ export function mergePersonsInState(
 
   // 家族関係の参照を付け替える。同じ人物が親と子の両方に入る形は残さない
   const rewired = families.map(family => {
-    const parents = family.parents.map(p => (p.id === dropId ? merged : p))
-    const children = family.children.map(c => (c.id === dropId ? merged : c))
+    const parents = family.parents.map(p => (p.id === dropId || p.id === keepId ? merged : p))
+    const children = family.children.map(c => (c.id === dropId || c.id === keepId ? merged : c))
     const uniqueParents = parents.filter(
       (p, index) => parents.findIndex(other => other.id === p.id) === index
     )

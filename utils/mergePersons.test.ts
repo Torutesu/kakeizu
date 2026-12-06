@@ -167,3 +167,18 @@ describe('mergePersonsInState', () => {
     expect(mergePersonsInState([a], [], [], 'a', 'missing').persons).toHaveLength(1)
   })
 })
+
+it('統合で両方の原本ページ・読み取り根拠・保留メモを失わない', () => {
+  const a = person('a','甲野','太郎',{source_pages:[{fileId:'a',page:1}],extraction_mode:'facts',extracted_evidence:['父の記載'],extraction_notes:['父は確認待ち']})
+  const b = person('b','','太郎',{source_pages:[{fileId:'b',page:2}],extraction_mode:'facts',extracted_evidence:['婚姻の記載'],extraction_notes:['姓は確認待ち']})
+  const merged=mergePersonsInState([a,b],[],[],'a','b').persons[0]
+  expect(merged.source_pages).toEqual([{fileId:'a',page:1},{fileId:'b',page:2}])
+  expect(merged.extracted_evidence).toEqual(['父の記載','婚姻の記載'])
+  expect(merged.extraction_notes).toEqual(['父は確認待ち','姓は確認待ち'])
+})
+it('姓を読めない同じ生年月日の人物も照合候補にし、同性同名の別生年月日は除く', () => {
+  const a=person('a','甲野','太郎',{birth:{date:'1927-10-06',original_date:null,place:null}})
+  const b=person('b','','太郎',{birth:{date:'1927-10-06',original_date:null,place:null}})
+  expect(findMergeCandidates([a,b],[])).toHaveLength(1)
+  expect(findMergeCandidates([a,{...b,name:a.name,birth:{...b.birth,date:'1927-11-06'}}],[])).toHaveLength(0)
+})
