@@ -57,6 +57,41 @@ beforeEach(() => {
 })
 
 describe('useFamilyData', () => {
+  it('人物統合を保存・再読込した後も、累積解析結果で人物と出典が巻き戻らない', async () => {
+    const data: FamilyTreeData = {
+      people: ['keep', 'drop'].map((id, i) => ({
+        id, generation: 1, sex: 'male', name: { surname: i ? '' : '甲野', given_name: '太郎' },
+        birth: { date: '1927-10-06', original_date: '昭和二年十月六日', place: null },
+        death: { date: null, original_date: null, place: null }, extraction_mode: 'facts',
+        source_file_ids: [id], source_pages: [{ fileId: id, page: i + 1 }],
+        extracted_evidence: [`架空の関係記載${i}`],
+      })), families: [],
+      crossCheckIssues: [{ code: 'draft_pending', severity: 'warning', message: '架空の確認事項', personIds: ['drop'] }],
+    }
+    mockedLoad.mockResolvedValue({ data, version: 1 })
+    const first = renderHook(() => useFamilyData(PROJECT_ID))
+    await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+    act(() => first.result.current.mergePersons('keep', 'drop'))
+    expect(first.result.current.persons).toHaveLength(1)
+    expect(first.result.current.exportFamilyTreeData().crossCheckIssues?.[0].personIds).toEqual(['keep'])
+    act(() => first.result.current.undo())
+    expect(first.result.current.persons).toHaveLength(2)
+    act(() => first.result.current.redo())
+    await waitFor(() => expect(first.result.current.saveStatus).toBe('saved'), { timeout: 3000 })
+    expect(mockedSave).toHaveBeenCalled()
+    const saved = mockedSave.mock.calls.at(-1)![1]
+    expect(saved.people[0].merged_from_ids).toEqual(['drop'])
+    first.unmount()
+    mockedLoad.mockResolvedValue({ data: saved, version: 2 })
+    const second = renderHook(() => useFamilyData(PROJECT_ID))
+    await waitFor(() => expect(second.result.current.isLoading).toBe(false))
+    act(() => { second.result.current.importFamilyTreeData(data) })
+    expect(second.result.current.persons).toHaveLength(1)
+    const exported = second.result.current.exportFamilyTreeData()
+    expect(exported.people[0].source_pages).toEqual([{ fileId: 'keep', page: 1 }, { fileId: 'drop', page: 2 }])
+    expect(exported.people[0].extracted_evidence).toHaveLength(2)
+    expect(exported.crossCheckIssues?.every(issue => issue.personIds.every(id => id === 'keep'))).toBe(true)
+  })
   it('初期読み込み直後はアンドゥできない（空の状態まで戻れない）', async () => {
     const result = await setupHook()
     expect(result.current.canUndo).toBe(false)
