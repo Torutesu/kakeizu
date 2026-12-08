@@ -10,7 +10,7 @@ import { analysisUserMessage } from '@/lib/analysis/userMessage'
 export const runtime = 'nodejs'
 export const maxDuration = 300
 const identity = z.object({ projectId: z.string().uuid(), fileId: z.string().uuid(), page: z.number().int().min(1).max(20) })
-const reviewRequest = identity.extend({ field: reviewFieldSchema, region: sourceRegionSchema })
+const reviewRequest = identity.extend({ field: reviewFieldSchema, region: sourceRegionSchema.refine(r => r.width * r.height <= 0.6, '項目の範囲を指定してください') })
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
 const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status, headers })
 export async function GET(request: NextRequest) { return handle(request, true) }

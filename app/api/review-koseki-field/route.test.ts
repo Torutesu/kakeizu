@@ -25,6 +25,7 @@ it.each(['auth','edit','retention','file'])('%sを通らなければ原本取得
 it('範囲・ページの不正値を外部送信前に拒否する',async()=>{
  expect((await post({...body,page:0})).status).toBe(400)
  expect((await post({...body,region:{x:0.9,y:0,width:0.5,height:1}})).status).toBe(400)
+ expect((await post({...body,region:{x:0,y:0,width:1,height:1}})).status).toBe(400)
  expect(m.create).not.toHaveBeenCalled()
 })
 it('案件を絞って原本を取得し、プレビューだけではAIに送らない',async()=>{

@@ -10,6 +10,7 @@ test('選択範囲だけ再確認し、候補が違っても現在値を自動�
  await page.goto('/e2e-fixture?review=1')
  await page.locator('[data-field-review-open="birth_date"]').click()
  await expect(page.locator('[data-review-canvas] img')).toBeVisible()
+ await expect(page.locator('[data-review-run]')).toBeDisabled()
  const current=await page.locator('[data-review-current]').textContent()
  await page.getByRole('spinbutton',{name:'範囲width',exact:true}).fill('40')
  await page.locator('[data-review-run]').click()

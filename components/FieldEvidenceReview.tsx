@@ -78,7 +78,8 @@ export function FieldEvidenceReview({ projectId, person, files, isAdmin, canEdit
               <div className="pointer-events-none absolute border-2 border-emerald-600 bg-emerald-400/15" style={{left:`${region.x*100}%`,top:`${region.y*100}%`,width:`${region.width*100}%`,height:`${region.height*100}%`}} />
             </div></div> : <p className="text-sm">{error ? '原本を表示できません。' : '原本を読み込んでいます…'}</p>}
             <fieldset disabled={busy} className="grid grid-cols-4 gap-1"><legend className="text-xs">選択範囲（%・キーボードでも指定できます）</legend>{(['x','y','width','height'] as const).map((key,i) => <label key={key} className="text-xs">{['左','上','幅','高さ'][i]}<input aria-label={`範囲${key}`} type="number" min={0} max={100} value={Math.round(region[key]*100)} className="w-full rounded border p-1" onChange={e => { const n=Number(e.target.value)/100; if (!Number.isFinite(n)) return; const next={...region,[key]:Math.max(key==='width'||key==='height'?0.01:0,Math.min(1,n))}; next.width=Math.min(next.width,1-next.x); next.height=Math.min(next.height,1-next.y); if(next.width>=0.01&&next.height>=0.01)setRegion(next) }} /></label>)}</fieldset>
-            <Button data-review-run disabled={busy || !image || !canEdit} onClick={review}>{busy ? '指定項目を読み取っています…' : 'この範囲の項目だけ再読取'}</Button>
+            {region.width*region.height>0.6 && <p className="text-sm text-amber-800">氏名と該当項目を含む範囲を指定してください。ページ全体の再送は行いません。</p>}
+            <Button data-review-run disabled={busy || !image || !canEdit || region.width*region.height>0.6} onClick={review}>{busy ? '指定項目を読み取っています…' : 'この範囲の項目だけ再読取'}</Button>
             <p className="text-xs text-muted-foreground">1回のAI利用料が発生します。結果が出るまでこの画面を開いてください。自動再試行はしません。</p>
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           </div>
