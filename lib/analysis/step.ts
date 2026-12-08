@@ -5,6 +5,7 @@ import { analysisUserMessage } from './userMessage'
 import { mergeFamilyTreeData } from '@/utils/mergeFamilyData'
 import type { FamilyTreeData } from '@/utils/familyDataProcessor'
 import type { AnalysisInput } from './types'
+import { canStartTwoReadings } from './parallelBudget'
 
 export interface AnalysisStepResult {
   data?: FamilyTreeData
@@ -19,7 +20,7 @@ export async function runAnalysisStep(input: AnalysisInput, previous: FamilyTree
   // 再開中の旧ジョブは元の順次処理を維持する。実験の縦分割計画も従来どおりに扱う。
   const wholePages = progress?.parallelWholePages && process.env.KOSEKI_COLUMN_RECOVERY !== 'true' && segments?.every(segment => segment.tile === -1)
   if (!override && progress?.factsMode && !progress.planning && !progress.recovery &&
-      segments?.length === 2 && (wholePages || segments.every(segment => segment.layout === 'columns'))) {
+      segments?.length === 2 && (wholePages || segments.every(segment => segment.layout === 'columns')) && await canStartTwoReadings()) {
     const results = await Promise.all(segments.map(segment => runSingleAnalysisStep(input, null, {
       factsMode: true, remaining: [segment], failed: [], completed: 0, total: 1,
     }, fileIds)))

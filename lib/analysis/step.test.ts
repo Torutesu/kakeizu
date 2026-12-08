@@ -4,13 +4,15 @@ import { runAnalysisStep } from './step'
 import { runKosekiAnalysis } from './index'
 import { planSegments, planPageRecovery, type SegmentProgress } from './segments'
 import { analysisErrorCategory } from './errorCategory'
+import { canStartTwoReadings } from './parallelBudget'
 vi.mock('./index', () => ({ runKosekiAnalysis: vi.fn() }))
 vi.mock('./segments', () => ({ planSegments: vi.fn(), planPageRecovery: vi.fn() }))
+vi.mock('./parallelBudget', () => ({ canStartTwoReadings: vi.fn() }))
 const empty = { people: [], families: [] }
 const input = { parts: [] }
 const a = { part: 0, page: 1, tile: 0 }, b = { part: 0, page: 1, tile: 1 }
 const initial: SegmentProgress = { remaining: [a,b], failed: [], completed: 0, total: 2 }
-beforeEach(() => { vi.clearAllMocks(); vi.stubEnv('OPENROUTER_PRODUCTION_MODEL', 'fixed') })
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(canStartTwoReadings).mockResolvedValue(true); vi.stubEnv('OPENROUTER_PRODUCTION_MODEL', 'fixed') })
 afterEach(() => vi.unstubAllEnvs())
 const wholeProgress = (): SegmentProgress => ({ factsMode: true, parallelWholePages: true,
   remaining: [1, 2, 3].map(page => ({ part: 0, page, tile: -1 })), failed: [], completed: 0, total: 3 })
@@ -22,7 +24,7 @@ it('新規の全ページは2つ同時に開始し、完了順によらず元の
     .mockResolvedValueOnce(success('二')).mockResolvedValueOnce(success('三'))
   const progress = wholeProgress()
   const running = runAnalysisStep(input, empty, progress, ['f'])
-  expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+  await vi.waitFor(() => expect(runKosekiAnalysis).toHaveBeenCalledTimes(2))
   finish(success('一'))
   const result = await running
   expect(result.data?.people.map(p => p.id)).toEqual(['一', '二'])
@@ -32,6 +34,15 @@ it('新規の全ページは2つ同時に開始し、完了順によらず元の
   await runAnalysisStep(input, last.data!, last.progress!, ['f'])
   expect(runKosekiAnalysis).toHaveBeenCalledTimes(3)
   expect(last.progress).toMatchObject({ completed: 3, remaining: [], parallelWholePages: true })
+})
+it('残枠が不足すると同じ計画を1ページずつ進め、成功分を残す', async () => {
+  vi.mocked(canStartTwoReadings).mockResolvedValue(false)
+  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: true, data: empty, provider: 'openrouter', model: 'fixed', usage: null })
+  const result = await runAnalysisStep(input, empty, wholeProgress(), ['f'])
+  expect(runKosekiAnalysis).toHaveBeenCalledTimes(1)
+  expect(result.progress).toMatchObject({ completed: 1, total: 3, parallelWholePages: true })
+  expect(result.progress?.remaining.map(p => p.page)).toEqual([2, 3])
+  expect(result.continue).toBe(true)
 })
 it.each([1, 2])('全ページの並行中に%iページが時間切れでも各ページを一度だけ分割する', async count => {
   vi.stubEnv('KOSEKI_COLUMN_RECOVERY', '')
@@ -146,7 +157,7 @@ it('縦分割は2領域だけ同時に開始し、片方の失敗でも成功と
  vi.mocked(runKosekiAnalysis).mockImplementationOnce(()=>new Promise(resolve=>{resolveFirst=resolve}))
    .mockResolvedValueOnce({success:false,error:'TIMEOUT'})
  const running=runAnalysisStep(input,empty,{factsMode:true,remaining:segments,failed:[],completed:0,total:4},['f'])
- expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+ await vi.waitFor(() => expect(runKosekiAnalysis).toHaveBeenCalledTimes(2))
  resolveFirst({success:true,data:{people:[],families:[]},provider:'openrouter',model:'fixed',usage:null})
  const result=await running
  expect(result.progress).toMatchObject({remaining:segments.slice(2),failed:[segments[1]],completed:1,total:4})
@@ -171,7 +182,7 @@ it('並行の完了順が逆でも既存人物と両方の出典を保持し、�
  vi.mocked(runKosekiAnalysis).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}))
    .mockResolvedValueOnce(success('second'))
  const running=runAnalysisStep(input,{people:[person('existing')],families:[]},{factsMode:true,remaining:segments,failed:[],completed:0,total:2},['f'])
- await Promise.resolve()
+ await vi.waitFor(() => expect(runKosekiAnalysis).toHaveBeenCalledTimes(2))
  finish(success('first'))
  const result=await running
  expect(result.data?.people.map(p=>p.id)).toEqual(['existing','first','second'])
