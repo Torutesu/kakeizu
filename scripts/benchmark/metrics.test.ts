@@ -114,6 +114,19 @@ describe('formatPercent', () => {
   })
 })
 
+it('生年誤読で人物の対応付けに失敗しても全体の日付採点から落とさない', () => {
+ const birth=(date:string)=>({date,original_date:null,place:null})
+ const expected={people:[makePerson({id:'e1',birth:birth('1900-01-01')}),makePerson({id:'e2',name:{surname:'別',given_name:'人物'},birth:birth('1920-01-01')})],families:[]}
+ const actual={people:[{...expected.people[0],id:'a1'},{...expected.people[1],id:'a2',birth:birth('1922-01-01')}],families:[]}
+ const score=scoreResult(expected,actual)
+ expect(score.birthDateAccuracy).toBe(1)
+ expect(score.birthDateRecall).toBe(0.5)
+ expect(scoreResult(expected,{people:[],families:[]}).birthDateRecall).toBe(0)
+ expect(score.deathDateRecall).toBeNull()
+ const uncertain={...expected.people[0],unreadable:['birth_date' as const]}
+ expect(scoreResult({people:[uncertain],families:[]},{people:[uncertain],families:[]}).birthDateRecall).toBe(0)
+})
+
 // 人数と家族数だけでは、つなぎ間違えた家系図を検出できないための回帰検査。
 describe('家族関係の精度', () => {
   const people = ['父', '母', '子', '別の子'].map((name, i) =>

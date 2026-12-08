@@ -77,6 +77,9 @@ export interface BenchmarkScore {
   /** 一致人物のうち、正解に生年月日があるものの完全一致率（nullは母数0） */
   birthDateAccuracy: number | null
   deathDateAccuracy: number | null
+  /** 正解に日付がある全人物が母数。人物の取りこぼし・生年誤読・判読保留も未達として数える */
+  birthDateRecall: number | null
+  deathDateRecall: number | null
   /** 一致人物のうち、正解に性別があるものの一致率 */
   sexAccuracy: number | null
   /** 一致人物のうち、正解に続柄があるものの一致率 */
@@ -113,11 +116,11 @@ export function scoreResult(expected: FamilyTreeData, actual: FamilyTreeData): B
   for (const { expected: e, actual: a } of matched) {
     if (e.birth?.date) {
       birthTotal++
-      if (a.birth?.date === e.birth.date) birthHit++
+      if (!a.unreadable?.includes('birth_date') && a.birth?.date === e.birth.date) birthHit++
     }
     if (e.death?.date) {
       deathTotal++
-      if (a.death?.date === e.death.date) deathHit++
+      if (!a.unreadable?.includes('death_date') && a.death?.date === e.death.date) deathHit++
     }
     if (e.sex) {
       sexTotal++
@@ -178,6 +181,8 @@ export function scoreResult(expected: FamilyTreeData, actual: FamilyTreeData): B
     f1,
     birthDateAccuracy: ratio(birthHit, birthTotal),
     deathDateAccuracy: ratio(deathHit, deathTotal),
+    birthDateRecall: ratio(birthHit, expected.people.filter(p => p.birth?.date).length),
+    deathDateRecall: ratio(deathHit, expected.people.filter(p => p.death?.date).length),
     sexAccuracy: ratio(sexHit, sexTotal),
     relationAccuracy: ratio(relationHit, relationTotal),
     expectedFamilyCount: expected.families.length,

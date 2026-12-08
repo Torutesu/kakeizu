@@ -265,6 +265,8 @@ async function main() {
           durationSeconds,
           personCount: 0,
           familyCount: 0,
+          // 完読できた資料だけの平均では、時間切れの多い方式が有利になる。
+          score: expected ? scoreResult(expected, { people: [], families: [] }) : undefined,
         })
         console.log(`失敗 (${durationSeconds.toFixed(1)}s): ${message}`)
       }
@@ -292,14 +294,15 @@ async function main() {
 
   lines.push('## ファイル別の結果')
   lines.push('')
-  lines.push('| ファイル | モデル | 結果 | 人数 | 家族 | 所要 | 再現率 | 適合率 | F1 | 生年一致 | 没年一致 | 性別一致 | 続柄一致 |')
-  lines.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
+  lines.push('| ファイル | モデル | 結果 | 人数 | 家族 | 所要 | 再現率 | 適合率 | F1 | 生年月日一致（対応人物） | 没年月日一致（対応人物） | 生年月日一致（全対象） | 没年月日一致（全対象） | 性別一致 | 続柄一致 |')
+  lines.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|')
   for (const r of results) {
     const s = r.score
     lines.push(
       `| ${r.file} | ${r.candidate} | ${r.ok ? 'OK' : '失敗'} | ${r.personCount} | ${r.familyCount} | ${r.durationSeconds.toFixed(1)}s | ` +
       `${s ? formatPercent(s.recall) : '-'} | ${s ? formatPercent(s.precision) : '-'} | ${s ? formatPercent(s.f1) : '-'} | ` +
       `${s ? formatPercent(s.birthDateAccuracy) : '-'} | ${s ? formatPercent(s.deathDateAccuracy) : '-'} | ` +
+      `${s ? formatPercent(s.birthDateRecall) : '-'} | ${s ? formatPercent(s.deathDateRecall) : '-'} | ` +
       `${s ? formatPercent(s.sexAccuracy) : '-'} | ${s ? formatPercent(s.relationAccuracy) : '-'} |`
     )
   }
@@ -320,12 +323,12 @@ async function main() {
   // 候補別の集計（正解データがあるファイルのみ）
   lines.push('## モデル別の集計（正解データのあるファイルのみ）')
   lines.push('')
-  lines.push('| モデル | 成功/試行 | 平均F1 | 平均再現率 | 平均適合率 | 平均生年一致 | 平均所要 | 平均入力tok | キャッシュ率 | 平均思考tok | 平均原価/件 |')
+  lines.push('| モデル | 成功/試行 | 平均F1 | 平均再現率 | 平均適合率 | 平均生年月日一致（全対象） | 平均所要 | 平均入力tok | キャッシュ率 | 平均思考tok | 平均原価/件 |')
   lines.push('|---|---|---|---|---|---|---|---|---|---|---|')
   for (const candidate of candidates) {
     const label = `${candidate.provider}:${candidate.model}`
     const all = results.filter(r => r.candidate === label)
-    const scored = all.filter(r => r.ok && r.score)
+    const scored = all.filter(r => r.score)
     const avg = (pick: (s: BenchmarkScore) => number | null): number | null => {
       const values = scored
         .map(r => pick(r.score!))
@@ -355,7 +358,7 @@ async function main() {
     lines.push(
       `| ${label} | ${all.filter(r => r.ok).length}/${all.length} | ${formatPercent(avg(s => s.f1))} | ` +
       `${formatPercent(avg(s => s.recall))} | ${formatPercent(avg(s => s.precision))} | ` +
-      `${formatPercent(avg(s => s.birthDateAccuracy))} | ${avgDuration.toFixed(1)}s | ` +
+      `${formatPercent(avg(s => s.birthDateRecall))} | ${avgDuration.toFixed(1)}s | ` +
       `${avgInput === null ? '-' : Math.round(avgInput).toLocaleString()} | ` +
       `${cacheRate === null ? '-' : formatPercent(cacheRate)} | ` +
       `${avgThinking === null ? '-' : Math.round(avgThinking).toLocaleString()} | ` +
