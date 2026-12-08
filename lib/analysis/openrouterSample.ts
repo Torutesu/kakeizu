@@ -43,11 +43,19 @@ export async function runOpenRouterProduction(input: AnalysisInput, segment?: An
 export async function runOpenRouterEventDraft(input: AnalysisInput, segment: AnalysisSegment, columns = false): Promise<AnalysisOutcome> {
   const error = productionGate()
   if (error) return { success: false, error }
-  return requestOpenRouter(input, process.env.OPENROUTER_PRODUCTION_MODEL!, '戸籍', segment, true, { columns })
+  return requestOpenRouter(input, process.env.OPENROUTER_PRODUCTION_MODEL!, '戸籍', segment, true, { events: true, columns })
+}
+
+/** 出力形式の変更と画像の切出しの効果を混ぜずに比較する。 */
+export async function runOpenRouterLayoutDraft(input: AnalysisInput, segment: AnalysisSegment): Promise<AnalysisOutcome> {
+  const error = productionGate()
+  if (error) return { success: false, error }
+  return requestOpenRouter(input, process.env.OPENROUTER_PRODUCTION_MODEL!, '戸籍', segment, true, { events: false, columns: true })
 }
 
 // 必ず見本/本番のゲートを経由し、直接呼ぶ送信関数は公開しない。
-async function requestOpenRouter(input: AnalysisInput, model: string, label: string, segment?: AnalysisSegment, factsMode = false, events?: { columns: boolean }): Promise<AnalysisOutcome> {
+async function requestOpenRouter(input: AnalysisInput, model: string, label: string, segment?: AnalysisSegment, factsMode = false, experiment?: { events: boolean; columns: boolean }): Promise<AnalysisOutcome> {
+  const events = experiment?.events
   const apiKey = process.env.OPENROUTER_API_KEY
   if (!apiKey) return { success: false, error: '解析用のAPIキーが設定されていません。' }
   const scopeHash = createHash('sha256')
@@ -58,7 +66,7 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
   try {
     if (segment) input = await segmentInput(input, segment)
     let columns = 1
-    if (events?.columns) { const split = await splitRuledColumns(input); input = split.input; columns = split.columns }
+    if (experiment?.columns) { const split = await splitRuledColumns(input); input = split.input; columns = split.columns }
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },

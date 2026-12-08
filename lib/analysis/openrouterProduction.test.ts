@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runKosekiAnalysis } from './index'
-import { runOpenRouterProduction, runOpenRouterEventDraft } from './openrouterSample'
+import { runOpenRouterProduction, runOpenRouterEventDraft, runOpenRouterLayoutDraft } from './openrouterSample'
 
 // 外部通信はすべてモック。見本ハッシュと一致しない架空入力で本番ゲートを検証する。
 const input = { parts: [{ mimeType: 'application/pdf', base64Data: Buffer.from('%PDF-fictional').toString('base64') }] }
@@ -28,6 +28,7 @@ it.each(['AI_NO_TRAINING_CONFIRMED', 'OPENROUTER_SAFETY_RETENTION_ACCEPTED', 'OP
   expect((await runKosekiAnalysis(input)).success).toBe(false)
   expect((await runOpenRouterProduction(input)).success).toBe(false)
   expect((await runOpenRouterEventDraft(input, { part: 0, page: 1, tile: -1 })).success).toBe(false)
+  expect((await runOpenRouterLayoutDraft(input, { part: 0, page: 1, tile: -1 })).success).toBe(false)
   expect(fetchMock).not.toHaveBeenCalled()
 })
 it('見本制限は本番設定が存在しても解除しない', async () => {
