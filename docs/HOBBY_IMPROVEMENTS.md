@@ -434,3 +434,11 @@ healthでGoogle Vertex限定・学習不使用・fallback不可・Realtime有効
 原本の読取正答率が上がったという実証ではない。既存の固定7日付の評価も更新しない。
 追加AI送信・追加API費用は0。今回もAPI残額は再取得していない。
 比較証跡はリポジトリ外 `2026-12-08/date-review/` の `audit.json` / `replay.ts` / `report.json` に保存。
+
+型・lint・522ユニット・55 E2E・DB検証・build成功。アプリ `dc3c15e` を
+`dpl_6QA8MRxxgeW4SXDiyAYtuVJ6vqhh` として公開した。固定URLは
+https://kakeizu-98fxlx20l-torutesus-projects.vercel.app 、公開URLは https://kakeizu-five.vercel.app 。
+直前版は `acc30d6` / `dpl_ACPxb457UJr1b9rJWmEpyYjeRyKT`。
+healthでGoogle Vertex限定・学習不使用・fallback不可・Realtime有効・hnd1を確認した。
+Chromeの記録済み見本案件を再読込し、data属性で24人・保存済み・版数7・統合元0件を確認。
+新規AI取込を伴う公開ジョブの検証は今回は行っていない。先方案件・Pro・qa:live・認証操作は未実施。
