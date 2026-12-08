@@ -41,11 +41,11 @@ function dateError(original: string | null): string | null {
   if (original && /^\d{4}-\d{2}-\d{2}$/.test(original) && !date(original).date) return '存在しない西暦日付です'
   return parseWareki(original).error
 }
-export function factsToDraft(facts: DraftFacts, scope: string): FamilyTreeData {
+export function factsToDraft(facts: DraftFacts, scope: string, deduplicateRepeated = true): FamilyTreeData {
   // 重複refはどちらを指すか分からない。人物は残すが、そのrefの関係は結ばない。
   const refs = new Map<string,string>()
   const duplicate = new Set(facts.people.filter((p,i,a)=>a.findIndex(q=>q.ref===p.ref)!==i).map(p=>p.ref))
-  const people = facts.people.map((p,index) => {
+  let people = facts.people.map((p,index) => {
     const dateNotes = ([['生年月日',p.birth],['没年月日',p.death]] as const).flatMap(([label,value]) => {
       const error=dateError(value)
       return error ? [`${label}の原文は日付として成立しません。原本を確認してください。${error}`] : []
@@ -62,6 +62,36 @@ export function factsToDraft(facts: DraftFacts, scope: string): FamilyTreeData {
       extracted_evidence: facts.relations.filter(r=>r.from===p.ref || r.to===p.ref).map(r=>r.evidence).filter(Boolean),
     }
   })
+  // 同じページで本文と氏名欄から同一の記載を二重抽出する場合がある。
+  // 複数書類の曖昧な名寄せとは分け、氏名・完全な生年月日を含む全属性の完全一致だけ扱う。
+  // 参照IDを先に作るので、後続人物のIDや保存済みの出典はずらさない。
+  const repeated = new Map<string, number[]>()
+  facts.people.forEach((p, index) => {
+    if (!deduplicateRepeated || duplicate.has(p.ref) || !p.surname.trim() || !p.given_name.trim() || p.unreadable.length || !/^\d{4}-\d{2}-\d{2}$/.test(people[index].birth.date ?? '')) return
+    const { ref: _ref, notes: _notes, ...attributes } = p
+    const key = canonicalJson(attributes), group = repeated.get(key) ?? []
+    group.push(index); repeated.set(key, group)
+  })
+  const removed = new Set<string>()
+  for (const group of repeated.values()) {
+    if (group.length < 2) continue
+    const groupRefs = new Set(group.map(index => facts.people[index].ref))
+    // 相互の親子・配偶者関係があるなら別人の可能性を優先する。
+    if (facts.relations.some(r => groupRefs.has(r.from) && groupRefs.has(r.to))) continue
+    // 明記された親が違う場合も、同じ氏名・日付を理由に統合しない。
+    const parentSets = group.map(index => facts.relations.filter(r => (r.kind === 'parent_child' || r.kind === 'adoption') && r.to === facts.people[index].ref).map(r => `${r.kind}:${r.from}`).sort())
+    const nonEmptyParents = parentSets.filter(parents => parents.length)
+    if (nonEmptyParents.some(parents => canonicalJson(parents) !== canonicalJson(nonEmptyParents[0]))) continue
+    const keep = people[group[0]]
+    for (const index of group.slice(1)) {
+      const other = people[index]
+      refs.set(facts.people[index].ref, keep.id)
+      keep.extraction_notes = [...new Set([...keep.extraction_notes, ...other.extraction_notes])]
+      keep.extracted_evidence = [...new Set([...keep.extracted_evidence, ...other.extracted_evidence])]
+      removed.add(other.id)
+    }
+  }
+  people = people.filter(p => !removed.has(p.id))
   const crossCheckIssues: NonNullable<FamilyTreeData['crossCheckIssues']> = []
   for (const p of people) for (const note of p.extraction_notes) crossCheckIssues.push({ code:'draft_pending',severity:'warning',personIds:[p.id],message:note })
   const parents = new Map<string,{ child:string; parents:Set<string>; type:'blood'|'adoption' }>()

@@ -6,6 +6,36 @@ import { processFamilyData, toFamilyTreeData } from '@/utils/familyDataProcessor
 const person = (ref:string, birth:string|null=null):DraftFacts['people'][number] => ({ref,surname:'確認',given_name:ref,sex:null,birth,death:null,birth_place:null,death_place:null,relation_to_head:null,unreadable:[],notes:[]})
 const relation = (from:string,to:string,kind:DraftFacts['relations'][number]['kind'],uncertain=false):DraftFacts['relations'][number] => ({from,to,kind,uncertain,evidence:'原文の関係記載',marriage:null,divorce:null})
 const facts = (people=[person('p1')],relations:DraftFacts['relations']=[]):DraftFacts => ({people,relations,registry:null})
+it('同じページの完全に同じ人物記載を一人にし、両方の参照と根拠を保持する',()=>{
+ const first={...person('a','明治二十二年七月一日'),given_name:'太郎',notes:['本文の記載']}
+ const again={...first,ref:'b',notes:['氏名欄の記載']}
+ const input=facts([first,again,person('wife'),person('child')],[{...relation('a','wife','spouse'),evidence:'婚姻の原文'}, {...relation('b','child','parent_child'),evidence:'親子の原文'}])
+ const before=factsToDraft(input,'same-page',false),after=factsToDraft(input,'same-page')
+ expect(after.people).toHaveLength(3)
+ expect(after.people.map(p=>p.id)).toEqual([before.people[0].id,before.people[2].id,before.people[3].id])
+ expect(after.people[0].extracted_evidence).toEqual(expect.arrayContaining(['婚姻の原文','親子の原文']))
+ expect(after.people[0].extraction_notes).toEqual(expect.arrayContaining(['本文の記載','氏名欄の記載']))
+ expect(after.families.every(f=>f.parents.includes(after.people[0].id))).toBe(true)
+ expect(after.families.flatMap(f=>[...f.parents,...f.children])).not.toContain(before.people[1].id)
+ expect(factsToDraft(input,'same-page')).toEqual(after)
+})
+
+it('生年月日が不完全・判読不能・属性が異なる人物記載は同じ名前でも畳まない',()=>{
+ const a={...person('a','昭和五十年一月二日'),given_name:'太郎'}
+ for(const override of [{birth:null},{birth:'昭和五十年'},{birth:'明治三年一月二日'},{birth:'昭和五十年一月三日'},{surname:''},{unreadable:['name'] as typeof a.unreadable},{relation_to_head:'長男'},{sex:'male' as const}]){
+  const first={...a,...override},second={...a,ref:'b',...override}
+  // 有効な完全日付なら片方の属性だけ変え、欠損・判読不能なら双方に同じ欠損を置く。
+  const input=['relation_to_head','sex'].some(k=>k in override)||override.birth==='昭和五十年一月三日'?facts([a,second]):facts([first,second])
+  expect(factsToDraft(input,'separate').people).toHaveLength(2)
+ }
+})
+
+it('相互の親子・配偶者関係や親の異なる記載は完全一致でも別人として保留する',()=>{
+ const a={...person('a','昭和五十年一月二日'),given_name:'太郎'},b={...a,ref:'b'}
+ for(const relations of [[relation('a','b','parent_child')],[relation('a','b','spouse')],[relation('p1','a','parent_child'),relation('p2','b','parent_child')],[relation('p1','a','adoption'),relation('p2','b','adoption')],[relation('p1','a','parent_child'),relation('p1','b','adoption')]]){
+  expect(factsToDraft(facts([a,b,person('p1'),person('p2')],relations),'conflict').people).toHaveLength(4)
+ }
+})
 it('AIに西暦と世代を推論させず、原文から日付だけ変換する',()=>{
  const data=factsToDraft(facts([person('p1','昭和二年十月六日'),person('p2','明治三年五月一日'),person('p3','判読不能')]),'page1')
  expect(data.people.map(p=>p.birth.date)).toEqual(['1927-10-06',null,null])

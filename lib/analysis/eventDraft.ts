@@ -58,7 +58,8 @@ export function eventsToDraft(source: EventDraft, scope: string) {
         marriage: event.k === 'marriage' ? event.d : null, divorce: event.k === 'divorce' ? event.d : null })
     }
   }
-  const data = factsToDraft(facts, scope)
+  // 比較専用の出来事形式は、この後に位置で根拠を追加するため人物を畳まない。
+  const data = factsToDraft(facts, scope, false)
   data.people.forEach((p, index) => {
     const ref = facts.people[index].ref
     p.extracted_evidence = [...new Set([...(p.extracted_evidence ?? []), ...source.events.filter(e => e.a === ref && (e.k === 'birth' || e.k === 'death')).map(e => e.q).filter(Boolean)])]
