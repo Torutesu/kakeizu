@@ -11,6 +11,8 @@ import { sanitizeFamilyTreeData } from './sanitize'
 import { analysisErrorCategory } from './errorCategory'
 import { segmentInput, type AnalysisSegment } from './segments'
 import { AnalysisInput, AnalysisOutcome } from './types'
+import { eventDraftSchema, eventsToDraft, EVENT_SYSTEM, EVENT_TASK } from './eventDraft'
+import { splitRuledColumns } from './personColumns'
 
 export const OPENROUTER_SAMPLE_MODELS = [
   'google/gemini-4-carbon',
@@ -37,8 +39,15 @@ export async function runOpenRouterProduction(input: AnalysisInput, segment?: An
   return requestOpenRouter(input, process.env.OPENROUTER_PRODUCTION_MODEL!, '戸籍', segment, factsMode)
 }
 
+/** 既定経路には組み込まず、同じ送信条件で新方式を比較する。 */
+export async function runOpenRouterEventDraft(input: AnalysisInput, segment: AnalysisSegment, columns = false): Promise<AnalysisOutcome> {
+  const error = productionGate()
+  if (error) return { success: false, error }
+  return requestOpenRouter(input, process.env.OPENROUTER_PRODUCTION_MODEL!, '戸籍', segment, true, { columns })
+}
+
 // 必ず見本/本番のゲートを経由し、直接呼ぶ送信関数は公開しない。
-async function requestOpenRouter(input: AnalysisInput, model: string, label: string, segment?: AnalysisSegment, factsMode = false): Promise<AnalysisOutcome> {
+async function requestOpenRouter(input: AnalysisInput, model: string, label: string, segment?: AnalysisSegment, factsMode = false, events?: { columns: boolean }): Promise<AnalysisOutcome> {
   const apiKey = process.env.OPENROUTER_API_KEY
   if (!apiKey) return { success: false, error: '解析用のAPIキーが設定されていません。' }
   const scopeHash = createHash('sha256')
@@ -48,6 +57,8 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
   const signal = AbortSignal.timeout(260_000)
   try {
     if (segment) input = await segmentInput(input, segment)
+    let columns = 1
+    if (events?.columns) { const split = await splitRuledColumns(input); input = split.input; columns = split.columns }
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
@@ -69,11 +80,11 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
         },
         // 未対応時に外部OCRへ転送する既定動作を避ける。
         plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }],
-        response_format: factsMode ? zodResponseFormat(draftFactsSchema, 'koseki_facts') : zodResponseFormat(kosekiResultSchema, 'koseki_result'),
+        response_format: events ? zodResponseFormat(eventDraftSchema, 'koseki_events') : factsMode ? zodResponseFormat(draftFactsSchema, 'koseki_facts') : zodResponseFormat(kosekiResultSchema, 'koseki_result'),
         messages: [
-          { role: 'system', content: factsMode ? DRAFT_SYSTEM : KOSEKI_SYSTEM_INSTRUCTION },
+          { role: 'system', content: events ? EVENT_SYSTEM : factsMode ? DRAFT_SYSTEM : KOSEKI_SYSTEM_INSTRUCTION },
           { role: 'user', content: [
-            { type: 'text', text: (factsMode ? DRAFT_TASK : KOSEKI_TASK_PROMPT) + (segment && segment.tile >= 0 ? '\n今回はページの一部分を読み取ります。1枚目は全体の位置・続柄を理解する補助、2枚目が抽出対象の拡大領域です。2枚目に記載された人物とその関係だけを抽出してください。領域の外の内容や欠けた文字を推測で補わず、判読不能として残してください。' : '') },
+            { type: 'text', text: (events ? EVENT_TASK : factsMode ? DRAFT_TASK : KOSEKI_TASK_PROMPT) + (columns > 1 ? '\n画像は同じページを罫線で分けた全欄です。右から左の順に並べています。境界の重複は同じ記載として扱ってください。' : '') + (segment && segment.tile >= 0 ? '\n今回はページの一部分を読み取ります。1枚目は全体の位置・続柄を理解する補助、2枚目が抽出対象の拡大領域です。2枚目に記載された人物とその関係だけを抽出してください。領域の外の内容や欠けた文字を推測で補わず、判読不能として残してください。' : '') },
             ...input.parts.map((part, index) => part.mimeType === 'application/pdf'
               ? { type: 'file', file: { filename: `document-${index + 1}.pdf`, file_data: `data:application/pdf;base64,${part.base64Data}` } }
               : { type: 'image_url', image_url: { url: `data:${part.mimeType};base64,${part.base64Data}` } }),
@@ -89,9 +100,9 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
       throw new Error(choice?.finish_reason === 'length' ? 'MAX_TOKENS' : 'NOT_STOPPED')
     }
     const raw = JSON.parse(choice.message?.content ?? '')
-    const parsed = factsMode ? draftFactsSchema.safeParse(raw) : kosekiResultSchema.safeParse(raw)
+    const parsed = events ? eventDraftSchema.safeParse(raw) : factsMode ? draftFactsSchema.safeParse(raw) : kosekiResultSchema.safeParse(raw)
     if (!parsed.success) throw new Error('INVALID_SCHEMA')
-    const data = factsMode ? factsToDraft(draftFactsSchema.parse(raw), scope) : sanitizeFamilyTreeData(kosekiResultSchema.parse(raw))
+    const data = events ? eventsToDraft(eventDraftSchema.parse(raw), scope) : factsMode ? factsToDraft(draftFactsSchema.parse(raw), scope) : sanitizeFamilyTreeData(kosekiResultSchema.parse(raw))
     const usage = result.usage
     return {
       success: true,
