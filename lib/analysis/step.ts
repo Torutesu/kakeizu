@@ -1,6 +1,6 @@
 import { initialFieldEvidence } from '@/utils/fieldEvidence'
 import { runKosekiAnalysis, type AnalysisOverride } from './index'
-import { planSegments, planPageRecovery, type SegmentProgress } from './segments'
+import { planSegments, planPageRecovery, planRuledRecovery, type SegmentProgress } from './segments'
 import { analysisUserMessage } from './userMessage'
 import { mergeFamilyTreeData } from '@/utils/mergeFamilyData'
 import type { FamilyTreeData } from '@/utils/familyDataProcessor'
@@ -18,11 +18,11 @@ export interface AnalysisStepResult {
 export async function runAnalysisStep(input: AnalysisInput, previous: FamilyTreeData | null, progress: SegmentProgress | null, fileIds: string[], override?: AnalysisOverride): Promise<AnalysisStepResult> {
   const segments = progress?.remaining.slice(0, 2)
   // 再開中の旧ジョブは元の順次処理を維持する。実験の縦分割計画も従来どおりに扱う。
-  const wholePages = progress?.parallelWholePages && process.env.KOSEKI_COLUMN_RECOVERY !== 'true' && segments?.every(segment => segment.tile === -1)
+  const wholePages = progress?.parallelWholePages && process.env.KOSEKI_COLUMN_RECOVERY !== 'true' && segments?.every(segment => segment.tile === -1 && segment.layout !== 'plan-ruled')
   if (!override && progress?.factsMode && !progress.planning && !progress.recovery &&
       segments?.length === 2 && (wholePages || segments.every(segment => segment.layout === 'columns')) && await canStartTwoReadings()) {
     const results = await Promise.all(segments.map(segment => runSingleAnalysisStep(input, null, {
-      factsMode: true, remaining: [segment], failed: [], completed: 0, total: 1,
+      factsMode: true, ruledRecovery: progress.ruledRecovery, remaining: [segment], failed: [], completed: 0, total: 1,
     }, fileIds)))
     let data = previous ?? { people: [], families: [] }
     const failed = [...progress.failed]
@@ -84,14 +84,24 @@ async function runSingleAnalysisStep(input: AnalysisInput, previous: FamilyTreeD
   if (!remaining.length && failed.length) { remaining = failed; failed = [] }
   const [segment, ...rest] = remaining
   if (!segment) return { data: previous ?? { people: [], families: [] }, progress }
+  if (segment.layout === 'plan-ruled') {
+    const recovery = await planRuledRecovery(input, segment)
+    return { data: previous ?? { people: [], families: [] }, continue: true,
+      progress: { ...progress, remaining: [...rest, ...recovery], failed, total: progress.total + recovery.length - 1 } }
+  }
   const result = await runKosekiAnalysis(input, override, true, segment, progress.factsMode ?? false)
   if (!result.success && !/TIMEOUT|MAX_TOKENS|PROVIDER_ERROR|UNAVAILABLE|NOT_STOPPED|INVALID_SCHEMA/.test(result.error)) return { data: previous ?? { people: [], families: [] }, progress, error: analysisUserMessage(result.error) }
   // 長いページを同じ条件で繰り返さず、一度だけ4領域に分割する。
   // ここでは計画だけ保存し、残り40秒程度の関数内で次のAI処理を始めない。
   if (!result.success && progress.factsMode && segment.tile === -1 && /TIMEOUT|MAX_TOKENS/.test(result.error)) {
+    if (progress.ruledRecovery && segment.layout !== 'ruled' && process.env.KOSEKI_COLUMN_RECOVERY !== 'true') {
+      // PDFの展開は次のリクエストへ渡す。並行中もページごとの計画を残せるようキューに保存する。
+      return { data: previous ?? { people: [], families: [] }, continue: true,
+        progress: { ...progress, remaining: [...rest, { ...segment, layout: 'plan-ruled' }], failed } }
+    }
     // 既定の四隅分割は画像を調べないため、追加の計画リクエストを挟まない。
     if (process.env.KOSEKI_COLUMN_RECOVERY !== 'true') {
-      const tiles = [0, 1, 2, 3].map(tile => ({ ...segment, tile }))
+      const tiles = [0, 1, 2, 3].map(tile => ({ part: segment.part, page: segment.page, tile }))
       return { data: previous ?? { people: [], families: [] }, continue: true,
         progress: { ...progress, remaining: [...rest, ...tiles], failed, total: progress.total + 3 } }
     }
@@ -107,7 +117,7 @@ async function runSingleAnalysisStep(input: AnalysisInput, previous: FamilyTreeD
     })) }
     data = mergeFamilyTreeData(data, sourced).data
   } else failed = [...failed, segment]
-  const next = { factsMode: progress.factsMode, parallelWholePages: progress.parallelWholePages, remaining: rest, failed, completed: progress.completed + (result.success ? 1 : 0), total: progress.total }
+  const next = { factsMode: progress.factsMode, parallelWholePages: progress.parallelWholePages, ruledRecovery: progress.ruledRecovery, remaining: rest, failed, completed: progress.completed + (result.success ? 1 : 0), total: progress.total }
   return { data, progress: next, continue: rest.length > 0,
     ...(rest.length === 0 && failed.length ? { error: `${progress.total}読取単位中${failed.length}領域を読み取れませんでした。成功分は下書きに取り込みました。再開すると未完了の部分だけを再試行します。` } : {}),
     model: result.success ? `${result.provider}/${result.model}` : undefined }

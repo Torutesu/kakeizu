@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runKosekiAnalysis } from './index'
 import { runOpenRouterProduction, runOpenRouterEventDraft, runOpenRouterLayoutDraft } from './openrouterSample'
+import sharp from 'sharp'
 
 // 外部通信はすべてモック。見本ハッシュと一致しない架空入力で本番ゲートを検証する。
 const input = { parts: [{ mimeType: 'application/pdf', base64Data: Buffer.from('%PDF-fictional').toString('base64') }] }
@@ -22,6 +23,19 @@ beforeEach(() => {
   vi.stubEnv('ANALYSIS_ENSEMBLE', 'true')
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
+it('罫線回復を指定したページだけ画像を分け、人物・関係の形式を維持する', async () => {
+  const bytes = await sharp(Buffer.from('<svg width="900" height="400"><rect width="900" height="400" fill="white"/><path d="M450 0V400" stroke="black" stroke-width="3"/></svg>')).png().toBuffer()
+  const image = { parts: [{ mimeType: 'image/png', base64Data: bytes.toString('base64') }] }
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: '{"people":[],"relations":[],"registry":null}' } }] }) })
+  expect((await runOpenRouterProduction(image, { part: 0, page: 1, tile: -1 }, true)).success).toBe(true)
+  expect((await runOpenRouterProduction(image, { part: 0, page: 1, tile: -1, layout: 'ruled' }, true)).success).toBe(true)
+  const bodies = fetchMock.mock.calls.map(c => JSON.parse(c[1].body))
+  expect(bodies.map(b => b.messages[1].content.filter((c: { type: string }) => c.type === 'image_url').length)).toEqual([1, 2])
+  expect(bodies[1].response_format.json_schema.name).toBe('koseki_facts')
+  expect(bodies[1].messages[0]).toEqual(bodies[0].messages[0])
+  expect(bodies[1].provider).toEqual(bodies[0].provider)
+  expect(bodies[1]).not.toHaveProperty('reasoning')
+})
 
 it.each(['AI_NO_TRAINING_CONFIRMED', 'OPENROUTER_SAFETY_RETENTION_ACCEPTED', 'OPENROUTER_PRODUCTION_MODEL', 'OPENROUTER_API_KEY', 'AI_SAMPLE_ONLY'])('%s が未設定なら開発環境でも送らない', async key => {
   vi.stubEnv(key, '')

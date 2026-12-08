@@ -2,9 +2,17 @@ import '../server-guard'
 import sharp from 'sharp'
 import { renderPdfPages, countPdfPages, MAX_RENDERED_PAGES } from './pdfPreprocess'
 import type { AnalysisInput, AnalysisPart } from './types'
+import { splitRuledColumns } from './personColumns'
 
-export interface AnalysisSegment { part: number; page: number; tile: number; layout?: 'columns' }
-export interface SegmentProgress { planning?: boolean; recovery?: AnalysisSegment; factsMode?: boolean; parallelWholePages?: boolean; remaining: AnalysisSegment[]; failed: AnalysisSegment[]; completed: number; total: number }
+export interface AnalysisSegment { part: number; page: number; tile: number; layout?: 'columns' | 'ruled' | 'plan-ruled' }
+export interface SegmentProgress { planning?: boolean; recovery?: AnalysisSegment; factsMode?: boolean; parallelWholePages?: boolean; ruledRecovery?: boolean; remaining: AnalysisSegment[]; failed: AnalysisSegment[]; completed: number; total: number }
+
+/** 時間切れのページだけを調べ、全欄を1呼出しで読める場合は4回の再送を避ける。 */
+export async function planRuledRecovery(input: AnalysisInput, segment: AnalysisSegment): Promise<AnalysisSegment[]> {
+  const whole = { part: segment.part, page: segment.page, tile: -1 }
+  const split = await splitRuledColumns(await segmentInput(input, whole))
+  return split.columns > 1 ? [{ ...whole, layout: 'ruled' }] : [0, 1, 2, 3].map(tile => ({ ...whole, tile }))
+}
 
 /** 縦分割は実資料で日付の揺れ・重複が残ったため、比較検証で明示した場合だけ使う。 */
 export async function planPageRecovery(input: AnalysisInput, segment: AnalysisSegment): Promise<AnalysisSegment[]> {
@@ -26,10 +34,11 @@ export async function planSegments(input: AnalysisInput, pagesOnly = false): Pro
     if (remaining.length / (pagesOnly ? 1 : 4) + count > MAX_RENDERED_PAGES) throw Error('PDF_PAGE_LIMIT')
     for (let page = 1; page <= count; page++) for (let tile = pagesOnly ? -1 : 0; tile < (pagesOnly ? 0 : 4); tile++) remaining.push({ part, page, tile })
   }
-  return { ...(pagesOnly ? { factsMode: true, parallelWholePages: true } : {}), remaining, failed: [], completed: 0, total: remaining.length }
+  return { ...(pagesOnly ? { factsMode: true, parallelWholePages: true, ruledRecovery: true } : {}), remaining, failed: [], completed: 0, total: remaining.length }
 }
 
 export async function segmentInput(input: AnalysisInput, segment: AnalysisSegment): Promise<AnalysisInput> {
+  if (segment.layout === 'plan-ruled') throw Error('INVALID_SEGMENT')
   if (!Number.isInteger(segment.part) || !Number.isInteger(segment.page) || !Number.isInteger(segment.tile) || segment.tile < -1 || segment.tile > 3) throw Error('INVALID_SEGMENT')
   const source = input.parts[segment.part]
   if (!source) throw Error('INVALID_SEGMENT')

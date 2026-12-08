@@ -1,8 +1,17 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
-import { planSegments, planPageRecovery, segmentInput } from './segments'
+import { planSegments, planPageRecovery, planRuledRecovery, segmentInput } from './segments'
 afterEach(() => vi.unstubAllEnvs())
+it('新規の計画だけに罫線回復を持たせ、検出できなければ同じ全体を再送しない', async () => {
+  const make = async (line: string) => ({ parts: [{ mimeType: 'image/png', base64Data: (await sharp(Buffer.from(`<svg width="900" height="400"><rect width="900" height="400" fill="white"/>${line}</svg>`)).png().toBuffer()).toString('base64') }] })
+  const blank = await make(''), ruled = await make('<path d="M450 0V400" stroke="black" stroke-width="3"/>')
+  const segment = { part: 0, page: 1, tile: -1, layout: 'plan-ruled' as const }
+  expect(await planSegments(ruled, true)).toMatchObject({ ruledRecovery: true, parallelWholePages: true, total: 1 })
+  expect(await planRuledRecovery(ruled, segment)).toEqual([{ part: 0, page: 1, tile: -1, layout: 'ruled' }])
+  expect(await planRuledRecovery(blank, segment)).toEqual([0, 1, 2, 3].map(tile => ({ part: 0, page: 1, tile })))
+  await expect(segmentInput(ruled, segment)).rejects.toThrow('INVALID_SEGMENT')
+})
 it('四隅を重なり付きで読み、原本画像自体は変えない', async () => {
   const image = { mimeType: 'image/png', base64Data: (await sharp({ create: { width: 1000, height: 800, channels: 3, background: '#fff' } }).png().toBuffer()).toString('base64') }
   const original = image.base64Data

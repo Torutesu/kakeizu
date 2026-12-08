@@ -55,6 +55,7 @@ export async function runOpenRouterLayoutDraft(input: AnalysisInput, segment: An
 
 // 必ず見本/本番のゲートを経由し、直接呼ぶ送信関数は公開しない。
 async function requestOpenRouter(input: AnalysisInput, model: string, label: string, segment?: AnalysisSegment, factsMode = false, experiment?: { events: boolean; columns: boolean }): Promise<AnalysisOutcome> {
+  if (factsMode && segment?.layout === 'ruled' && segment.tile === -1) experiment ??= { events: false, columns: true }
   const events = experiment?.events
   const apiKey = process.env.OPENROUTER_API_KEY
   if (!apiKey) return { success: false, error: '解析用のAPIキーが設定されていません。' }

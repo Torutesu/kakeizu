@@ -2,11 +2,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runAnalysisStep } from './step'
 import { runKosekiAnalysis } from './index'
-import { planSegments, planPageRecovery, type SegmentProgress } from './segments'
+import { planSegments, planPageRecovery, planRuledRecovery, type SegmentProgress } from './segments'
 import { analysisErrorCategory } from './errorCategory'
 import { canStartTwoReadings } from './parallelBudget'
 vi.mock('./index', () => ({ runKosekiAnalysis: vi.fn() }))
-vi.mock('./segments', () => ({ planSegments: vi.fn(), planPageRecovery: vi.fn() }))
+vi.mock('./segments', () => ({ planSegments: vi.fn(), planPageRecovery: vi.fn(), planRuledRecovery: vi.fn() }))
 vi.mock('./parallelBudget', () => ({ canStartTwoReadings: vi.fn() }))
 const empty = { people: [], families: [] }
 const input = { parts: [] }
@@ -16,6 +16,41 @@ beforeEach(() => { vi.clearAllMocks(); vi.mocked(canStartTwoReadings).mockResolv
 afterEach(() => vi.unstubAllEnvs())
 const wholeProgress = (): SegmentProgress => ({ factsMode: true, parallelWholePages: true,
   remaining: [1, 2, 3].map(page => ({ part: 0, page, tile: -1 })), failed: [], completed: 0, total: 3 })
+it('新規の時間切れだけを罫線で再計画し、成功した相方を読み直さない', async () => {
+  vi.stubEnv('KOSEKI_COLUMN_RECOVERY', '')
+  const first = { part: 0, page: 1, tile: -1 }, second = { ...first, page: 2 }
+  vi.mocked(runKosekiAnalysis).mockResolvedValueOnce({ success: false, error: 'TIMEOUT' })
+    .mockResolvedValue({ success: true, data: empty, provider: 'openrouter', model: 'fixed', usage: null })
+  const step = await runAnalysisStep(input, empty, { factsMode: true, parallelWholePages: true, ruledRecovery: true, remaining: [first, second], failed: [], completed: 0, total: 2 }, ['f'])
+  expect(step.progress).toMatchObject({ completed: 1, total: 2, remaining: [{ ...first, layout: 'plan-ruled' }] })
+  expect(planRuledRecovery).not.toHaveBeenCalled()
+  vi.mocked(planRuledRecovery).mockResolvedValue([{ ...first, layout: 'ruled' }])
+  const planned = await runAnalysisStep(input, step.data!, step.progress!, ['f'])
+  expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+  expect(planned.progress).toMatchObject({ completed: 1, total: 2, remaining: [{ ...first, layout: 'ruled' }] })
+  const done = await runAnalysisStep(input, planned.data!, planned.progress!, ['f'])
+  expect(done.progress).toMatchObject({ completed: 2, total: 2, remaining: [], ruledRecovery: true })
+  expect(vi.mocked(runKosekiAnalysis).mock.calls.map(c => c[3])).toEqual([first, second, { ...first, layout: 'ruled' }])
+})
+it('罫線再読取も時間切れなら従来の4領域へ移り、罫線を再試行しない', async () => {
+  vi.stubEnv('KOSEKI_COLUMN_RECOVERY', '')
+  const segment = { part: 0, page: 1, tile: -1, layout: 'ruled' as const }
+  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: 'TIMEOUT' })
+  const step = await runAnalysisStep(input, empty, { factsMode: true, ruledRecovery: true, remaining: [segment], failed: [], completed: 0, total: 1 }, ['f'])
+  expect(step.progress).toMatchObject({ total: 4, remaining: [0, 1, 2, 3].map(tile => ({ part: 0, page: 1, tile })) })
+  const next = await runAnalysisStep(input, step.data!, step.progress!, ['f'])
+  expect(next.progress?.failed).toEqual([{ part: 0, page: 1, tile: 0 }])
+  expect(next.progress?.total).toBe(4)
+  expect(planRuledRecovery).not.toHaveBeenCalled()
+})
+it('罫線を使えない計画は4領域に置換し、既存の失敗と完了数を保つ', async () => {
+  const segment = { part: 0, page: 2, tile: -1, layout: 'plan-ruled' as const }
+  const tiles = [0, 1, 2, 3].map(tile => ({ part: 0, page: 2, tile }))
+  vi.mocked(planRuledRecovery).mockResolvedValue(tiles)
+  const result = await runAnalysisStep(input, empty, { factsMode: true, ruledRecovery: true, remaining: [segment], failed: [a], completed: 2, total: 4 }, ['f'])
+  expect(result.progress).toMatchObject({ remaining: tiles, failed: [a], completed: 2, total: 7 })
+  expect(runKosekiAnalysis).not.toHaveBeenCalled()
+})
 it('新規の全ページは2つ同時に開始し、完了順によらず元のページ順に保存する', async () => {
   const person = (id: string) => ({ id, name: { surname: '見本', given_name: id }, sex: null, generation: null, birth: { date: null, original_date: null, place: null }, death: { date: null, original_date: null, place: null } })
   const success = (id: string) => ({ success: true as const, data: { people: [person(id)], families: [] }, provider: 'openrouter' as const, model: 'fixed', usage: null })
