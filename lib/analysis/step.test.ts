@@ -12,6 +12,55 @@ const a = { part: 0, page: 1, tile: 0 }, b = { part: 0, page: 1, tile: 1 }
 const initial: SegmentProgress = { remaining: [a,b], failed: [], completed: 0, total: 2 }
 beforeEach(() => { vi.clearAllMocks(); vi.stubEnv('OPENROUTER_PRODUCTION_MODEL', 'fixed') })
 afterEach(() => vi.unstubAllEnvs())
+const wholeProgress = (): SegmentProgress => ({ factsMode: true, parallelWholePages: true,
+  remaining: [1, 2, 3].map(page => ({ part: 0, page, tile: -1 })), failed: [], completed: 0, total: 3 })
+it('新規の全ページは2つ同時に開始し、完了順によらず元のページ順に保存する', async () => {
+  const person = (id: string) => ({ id, name: { surname: '見本', given_name: id }, sex: null, generation: null, birth: { date: null, original_date: null, place: null }, death: { date: null, original_date: null, place: null } })
+  const success = (id: string) => ({ success: true as const, data: { people: [person(id)], families: [] }, provider: 'openrouter' as const, model: 'fixed', usage: null })
+  let finish!: (result: ReturnType<typeof success>) => void
+  vi.mocked(runKosekiAnalysis).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce(success('二')).mockResolvedValueOnce(success('三'))
+  const progress = wholeProgress()
+  const running = runAnalysisStep(input, empty, progress, ['f'])
+  expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+  finish(success('一'))
+  const result = await running
+  expect(result.data?.people.map(p => p.id)).toEqual(['一', '二'])
+  expect(result.data?.people.map(p => p.source_pages)).toEqual([[{ fileId: 'f', page: 1 }], [{ fileId: 'f', page: 2 }]])
+  expect(result.progress).toMatchObject({ completed: 2, total: 3, remaining: [progress.remaining[2]], parallelWholePages: true })
+  const last = await runAnalysisStep(input, result.data!, result.progress!, ['f'])
+  await runAnalysisStep(input, last.data!, last.progress!, ['f'])
+  expect(runKosekiAnalysis).toHaveBeenCalledTimes(3)
+  expect(last.progress).toMatchObject({ completed: 3, remaining: [], parallelWholePages: true })
+})
+it.each([1, 2])('全ページの並行中に%iページが時間切れでも各ページを一度だけ分割する', async count => {
+  vi.stubEnv('KOSEKI_COLUMN_RECOVERY', '')
+  vi.mocked(runKosekiAnalysis).mockResolvedValueOnce({ success: false, error: 'TIMEOUT' })
+    .mockResolvedValueOnce(count === 2 ? { success: false, error: 'MAX_TOKENS' } : { success: true, data: empty, provider: 'openrouter', model: 'fixed', usage: null })
+  const progress = wholeProgress()
+  const result = await runAnalysisStep(input, empty, progress, ['f'])
+  expect(result.progress).toMatchObject({ completed: 2 - count, total: 3 + 3 * count, failed: [] })
+  expect(result.progress?.remaining).toEqual([progress.remaining[2], ...progress.remaining.slice(0, count).flatMap(p => [0, 1, 2, 3].map(tile => ({ ...p, tile })))])
+  expect(result.continue).toBe(true)
+  expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+})
+it.each(['AUTH_ERROR', 'BILLING_ERROR'])('全ページの並行中の%sでは後続を開始せず、失敗位置を保持する', async error => {
+  vi.mocked(runKosekiAnalysis).mockResolvedValueOnce({ success: true, data: empty, provider: 'openrouter', model: 'fixed', usage: null })
+    .mockResolvedValueOnce({ success: false, error })
+  const progress = wholeProgress()
+  const result = await runAnalysisStep(input, empty, progress, ['f'])
+  expect(result.progress).toMatchObject({ completed: 1, total: 3, failed: [progress.remaining[1]], remaining: [progress.remaining[2]] })
+  expect(result.continue).toBe(false)
+  expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+})
+it('旧ジョブは複数ページが残っていても並行に切り替えない', async () => {
+  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: true, data: empty, provider: 'openrouter', model: 'fixed', usage: null })
+  const progress = wholeProgress()
+  delete progress.parallelWholePages
+  const result = await runAnalysisStep(input, empty, progress, ['f'])
+  expect(result.progress?.completed).toBe(1)
+  expect(runKosekiAnalysis).toHaveBeenCalledTimes(1)
+})
 it('最初にページ計画だけ保存し、家系図全体の解析を開始しない', async () => {
   vi.mocked(planSegments).mockResolvedValue({ ...initial, factsMode: true })
   const first = await runAnalysisStep(input, null, null, ['f'])

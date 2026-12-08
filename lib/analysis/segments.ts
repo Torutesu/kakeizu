@@ -4,7 +4,7 @@ import { renderPdfPages, countPdfPages, MAX_RENDERED_PAGES } from './pdfPreproce
 import type { AnalysisInput, AnalysisPart } from './types'
 
 export interface AnalysisSegment { part: number; page: number; tile: number; layout?: 'columns' }
-export interface SegmentProgress { planning?: boolean; recovery?: AnalysisSegment; factsMode?: boolean; remaining: AnalysisSegment[]; failed: AnalysisSegment[]; completed: number; total: number }
+export interface SegmentProgress { planning?: boolean; recovery?: AnalysisSegment; factsMode?: boolean; parallelWholePages?: boolean; remaining: AnalysisSegment[]; failed: AnalysisSegment[]; completed: number; total: number }
 
 /** 縦分割は実資料で日付の揺れ・重複が残ったため、比較検証で明示した場合だけ使う。 */
 export async function planPageRecovery(input: AnalysisInput, segment: AnalysisSegment): Promise<AnalysisSegment[]> {
@@ -26,7 +26,7 @@ export async function planSegments(input: AnalysisInput, pagesOnly = false): Pro
     if (remaining.length / (pagesOnly ? 1 : 4) + count > MAX_RENDERED_PAGES) throw Error('PDF_PAGE_LIMIT')
     for (let page = 1; page <= count; page++) for (let tile = pagesOnly ? -1 : 0; tile < (pagesOnly ? 0 : 4); tile++) remaining.push({ part, page, tile })
   }
-  return { ...(pagesOnly ? { factsMode: true } : {}), remaining, failed: [], completed: 0, total: remaining.length }
+  return { ...(pagesOnly ? { factsMode: true, parallelWholePages: true } : {}), remaining, failed: [], completed: 0, total: remaining.length }
 }
 
 export async function segmentInput(input: AnalysisInput, segment: AnalysisSegment): Promise<AnalysisInput> {

@@ -13,31 +13,39 @@ export interface AnalysisStepResult {
   error?: string
   model?: string
 }
-/** 分割後だけ最大2領域を並行する。結果の反映順は固定し、成功分と未完了分を分けて保存する。 */
+/** 新規のページ計画は最大2ページを並行する。AIの入力・出力は変えず、待ち時間だけを重ねる。 */
 export async function runAnalysisStep(input: AnalysisInput, previous: FamilyTreeData | null, progress: SegmentProgress | null, fileIds: string[], override?: AnalysisOverride): Promise<AnalysisStepResult> {
   const segments = progress?.remaining.slice(0, 2)
+  // 再開中の旧ジョブは元の順次処理を維持する。実験の縦分割計画も従来どおりに扱う。
+  const wholePages = progress?.parallelWholePages && process.env.KOSEKI_COLUMN_RECOVERY !== 'true' && segments?.every(segment => segment.tile === -1)
   if (!override && progress?.factsMode && !progress.planning && !progress.recovery &&
-      segments?.length === 2 && segments.every(segment => segment.layout === 'columns')) {
+      segments?.length === 2 && (wholePages || segments.every(segment => segment.layout === 'columns'))) {
     const results = await Promise.all(segments.map(segment => runSingleAnalysisStep(input, null, {
       factsMode: true, remaining: [segment], failed: [], completed: 0, total: 1,
     }, fileIds)))
     let data = previous ?? { people: [], families: [] }
     const failed = [...progress.failed]
     let completed = progress.completed
+    let total = progress.total
+    const recovery = [] as typeof segments
     let stopped = false
     for (const [index, result] of results.entries()) {
       if (result.data) data = mergeFamilyTreeData(data, result.data).data
       if (result.progress?.completed === 1) completed++
-      else failed.push(segments[index])
+      else if (result.continue && result.progress?.remaining.length) {
+        // 全ページの時間切れは一度だけ分割。成功した相方のページは再送しない。
+        recovery.push(...result.progress.remaining)
+        total += result.progress.total - 1
+      } else failed.push(segments[index])
       // 料金制限・送信条件などのエラーでは残りを自動開始しない。
-      if (result.progress?.remaining.length) stopped = true
+      if (result.progress?.remaining.length && !result.continue) stopped = true
     }
-    const remaining = progress.remaining.slice(2)
+    const remaining = [...progress.remaining.slice(2), ...recovery]
     return {
-      data, progress: { ...progress, remaining, failed, completed },
+      data, progress: { ...progress, remaining, failed, completed, total },
       continue: !stopped && remaining.length > 0,
       ...((stopped || !remaining.length) && failed.length ? {
-        error: `${progress.total}読取単位中${failed.length}領域を読み取れませんでした。成功分は保存しました。未完了の部分は再開できます。`,
+        error: `${total}読取単位中${failed.length}領域を読み取れませんでした。成功分は保存しました。未完了の部分は再開できます。`,
       } : {}),
       model: results.find(result => result.model)?.model,
     }
@@ -98,7 +106,7 @@ async function runSingleAnalysisStep(input: AnalysisInput, previous: FamilyTreeD
     })) }
     data = mergeFamilyTreeData(data, sourced).data
   } else failed = [...failed, segment]
-  const next = { factsMode: progress.factsMode, remaining: rest, failed, completed: progress.completed + (result.success ? 1 : 0), total: progress.total }
+  const next = { factsMode: progress.factsMode, parallelWholePages: progress.parallelWholePages, remaining: rest, failed, completed: progress.completed + (result.success ? 1 : 0), total: progress.total }
   return { data, progress: next, continue: rest.length > 0,
     ...(rest.length === 0 && failed.length ? { error: `${progress.total}読取単位中${failed.length}領域を読み取れませんでした。成功分は下書きに取り込みました。再開すると未完了の部分だけを再試行します。` } : {}),
     model: result.success ? `${result.provider}/${result.model}` : undefined }
