@@ -1,3 +1,4 @@
+import type { FieldEvidence } from './fieldEvidence'
 import { DATA_CONFIG } from '../constants/config'
 import { toWarekiLabel } from './wareki'
 import { checkConsistency, buildUncertaintyMap, ConsistencyIssue } from './consistency'
@@ -46,6 +47,7 @@ export interface PersonData {
   extraction_mode?: 'facts'
   extraction_notes?: string[]
   extracted_evidence?: string[]
+  field_evidence?: FieldEvidence[]
   source_pages?: Array<{ fileId: string; page: number }>
   birth: {
     original_date: string | null
@@ -292,6 +294,7 @@ export function toFamilyTreeData(
       : {}),
     ...(person.merged_from_ids?.length ? { merged_from_ids: person.merged_from_ids } : {}),
     ...(person.extraction_mode ? { extraction_mode: person.extraction_mode, extraction_notes: person.extraction_notes, extracted_evidence: person.extracted_evidence } : {}),
+    ...(person.field_evidence?.length ? { field_evidence: person.field_evidence } : {}),
     ...(person.source_pages?.length ? { source_pages: person.source_pages } : {}),
     ...(person.manualPosition ? { position: { x: person.x, y: person.y } } : {}),
   }))

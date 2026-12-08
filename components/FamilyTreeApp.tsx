@@ -29,6 +29,8 @@ import {
 } from "lucide-react"
 
 import { FamilyTree, FocusPersonRequest } from "./FamilyTree"
+import { FieldEvidenceReview } from "./FieldEvidenceReview"
+import { mergeFieldEvidence, type FieldEvidence } from "@/utils/fieldEvidence"
 import { PersonEditDialog } from "./PersonEditDialog"
 import { RelationshipEditDialog } from "./RelationshipEditDialog"
 import { AddPersonDialog } from "./AddPersonDialog"
@@ -111,6 +113,15 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
     redo,
     refreshData
   } = useFamilyData(projectId)
+
+  // 再読取の間に編集・人物統合があっても、開始時の古い人物配列を保存しない。
+  const reviewState = useRef({ persons, updatePerson, canEdit })
+  reviewState.current = { persons, updatePerson, canEdit }
+  const recordFieldReview = useCallback((id: string, evidence: FieldEvidence) => {
+    const state = reviewState.current
+    const current = state.persons.find(p => p.id === id || p.merged_from_ids?.includes(id))
+    if (current && state.canEdit) state.updatePerson(current.id, { field_evidence: mergeFieldEvidence(current.field_evidence, [evidence]) })
+  }, [])
 
   // ログイン中の利用者と役割（保管期間の判定・同時編集の表示に使う）
   const [orgContext, setOrgContext] = useState<OrgContext | null>(null)
@@ -884,6 +895,7 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
 
                     {selectedPerson.uncertaintyReasons.length > 0 && <div data-person-review className="rounded-lg border border-amber-300 bg-amber-50 p-3"><p className="text-sm font-semibold text-amber-900">要確認（AIの下書き）</p><ul className="mt-1 space-y-2 text-xs text-amber-900">{selectedPerson.uncertaintyReasons.map(reason => <li key={reason}>{reason}</li>)}</ul><p className="mt-2 text-xs">下の出典を開いて照合してください。ページ番号のない出典は、PDF内の該当ページが未特定です。</p></div>}
                     {canEdit && issues.filter(issue => ['source_date_conflict', 'draft_pending', 'draft_relation_pending'].includes(issue.code) && issue.personIds.includes(selectedPerson.id)).map((issue, index) => <div key={index} data-source-conflict className="rounded border p-2 text-xs"><p>{issue.message}</p><Button size="sm" variant="outline" className="mt-2" onClick={() => confirmSourceIssue(issue)}>{issue.code === 'source_date_conflict' ? '原本確認済み（現在の値を採用）' : '原本確認・必要な編集を終えたので指摘を閉じる'}</Button></div>)}
+                    <FieldEvidenceReview key={selectedPerson.id} projectId={projectId} person={selectedPerson} files={kosekiFiles} isAdmin={isAdmin} canEdit={canEdit} onEdit={() => setIsPersonEditOpen(true)} onRecord={recordFieldReview} />
                     {!!selectedPerson.extracted_evidence?.length && <details data-extracted-evidence className="rounded border p-2 text-xs"><summary>AIが読み取った関係の記載（原本照合前）</summary><ul className="mt-2 space-y-1">{selectedPerson.extracted_evidence.map((text,index) => <li key={index}>{text}</li>)}</ul></details>}
                     <div data-person-vitals className="grid grid-cols-2 gap-3">
                       <div>

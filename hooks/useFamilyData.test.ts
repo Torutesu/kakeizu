@@ -65,6 +65,7 @@ describe('useFamilyData', () => {
         death: { date: null, original_date: null, place: null }, extraction_mode: 'facts',
         source_file_ids: [id], source_pages: [{ fileId: id, page: i + 1 }],
         extracted_evidence: [`架空の関係記載${i}`],
+        field_evidence: [{ id: `e${i}`, field: 'birth_date', fileId: id, page: i+1, region: { x:0,y:0,width:1,height:1 }, kind:'extraction', value:'昭和二年十月六日', uncertain:false }],
       })), families: [],
       crossCheckIssues: [{ code: 'draft_pending', severity: 'warning', message: '架空の確認事項', personIds: ['drop'] }],
     }
@@ -88,6 +89,7 @@ describe('useFamilyData', () => {
     act(() => { second.result.current.importFamilyTreeData(data) })
     expect(second.result.current.persons).toHaveLength(1)
     const exported = second.result.current.exportFamilyTreeData()
+    expect(exported.people[0].field_evidence).toHaveLength(2)
     expect(exported.people[0].source_pages).toEqual([{ fileId: 'keep', page: 1 }, { fileId: 'drop', page: 2 }])
     expect(exported.people[0].extracted_evidence).toHaveLength(2)
     expect(exported.crossCheckIssues?.every(issue => issue.personIds.every(id => id === 'keep'))).toBe(true)

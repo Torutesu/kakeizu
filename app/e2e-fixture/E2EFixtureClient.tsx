@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { FieldEvidenceReview } from '@/components/FieldEvidenceReview'
+import { mergeFieldEvidence } from '@/utils/fieldEvidence'
 import { FamilyTree } from '@/components/FamilyTree'
 import { IssuesPanel } from '@/components/IssuesPanel'
 import { RegistriesPanel } from '@/components/RegistriesPanel'
@@ -92,6 +94,9 @@ const FIXTURE: FamilyTreeData = {
 }
 
 export function E2EFixtureClient() {
+  const [reviewMode, setReviewMode] = useState(false)
+  const [reviewPerson, setReviewPerson] = useState({ ...FIXTURE.people[0], source_file_ids: ['sample'] })
+  useEffect(() => setReviewMode(new URLSearchParams(window.location.search).has('review')), [])
   const [draftMode, setDraftMode] = useState(false)
   const [draft, setDraft] = useState<FamilyTreeData>({ people: [], families: [] })
   useEffect(() => setDraftMode(new URLSearchParams(window.location.search).has('draft')), [])
@@ -136,6 +141,7 @@ export function E2EFixtureClient() {
       ])
     )
 
+  if (reviewMode) return <div data-hydrated="true" className="p-4"><FieldEvidenceReview projectId="fixture" person={reviewPerson} files={[{ id:'sample',projectId:'fixture',storagePath:'sample.png',fileName:'架空の原本.png',fileSize:100,mimeType:'image/png',analysisStatus:'success',analysisError:null,analysisModel:null,analyzedAt:null,personCount:1,familyCount:0,createdAt:new Date().toISOString(),documentGroupId:'sample',pageNumber:1 }]} isAdmin canEdit onEdit={()=>{}} onRecord={(_,e)=>setReviewPerson(p=>({...p,field_evidence:mergeFieldEvidence(p.field_evidence,[e])}))} /></div>
   if (draftMode) {
     const processed = processFamilyData(draft)
     return <div data-hydrated={isReady ? 'true' : undefined} className="flex h-screen">

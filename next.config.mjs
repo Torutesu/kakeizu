@@ -12,6 +12,7 @@ const nextConfig = {
   // 読み取り前の画像処理に使うネイティブモジュール。バンドルせず実行時に読み込む
   serverExternalPackages: ['sharp', 'pdfjs-dist', '@napi-rs/canvas'],
   outputFileTracingIncludes: {
+    '/api/review-koseki-field': [`${pdfJsRoot}/package.json`, `${pdfJsRoot}/{cmaps,standard_fonts,wasm,legacy/build}/**/*`],
     '/api/analyze-koseki': [`${pdfJsRoot}/package.json`, `${pdfJsRoot}/{cmaps,standard_fonts,wasm,legacy/build}/**/*`],
   },
   // 戸籍という機微情報を扱うため、防御的なセキュリティヘッダーを全レスポンスに付与する

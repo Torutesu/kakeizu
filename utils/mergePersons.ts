@@ -1,3 +1,4 @@
+import { mergeFieldEvidence } from './fieldEvidence'
 import {
   ProcessedPerson,
   FamilyGroup,
@@ -185,6 +186,7 @@ export function mergePersonsInState(
     source_pages: [...new Map([...(keep.source_pages ?? []), ...(drop.source_pages ?? [])].map(page => [`${page.fileId}:${page.page}`, page])).values()],
     extraction_mode: keep.extraction_mode ?? drop.extraction_mode,
     extraction_notes: union(keep.extraction_notes, drop.extraction_notes),
+    field_evidence: mergeFieldEvidence(keep.field_evidence, drop.field_evidence),
     extracted_evidence: union(keep.extracted_evidence, drop.extracted_evidence),
   }
   merged.displayName = buildDisplayName(merged.name)

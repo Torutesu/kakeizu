@@ -1,3 +1,4 @@
+import { initialFieldEvidence } from '@/utils/fieldEvidence'
 import { runKosekiAnalysis, type AnalysisOverride } from './index'
 import { planSegments, planPageRecovery, type SegmentProgress } from './segments'
 import { analysisUserMessage } from './userMessage'
@@ -92,6 +93,7 @@ async function runSingleAnalysisStep(input: AnalysisInput, previous: FamilyTreeD
   let data = previous ?? { people: [], families: [] }
   if (result.success) {
     const sourced = { ...result.data, people: result.data.people.map(person => ({ ...person,
+      field_evidence: initialFieldEvidence(person, fileIds[segment.part], segment.page, segment.tile, segment.layout === 'columns'),
       source_file_ids: [fileIds[segment.part]], source_pages: [{ fileId: fileIds[segment.part], page: segment.page }],
     })) }
     data = mergeFamilyTreeData(data, sourced).data

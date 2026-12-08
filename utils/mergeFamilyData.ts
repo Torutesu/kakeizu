@@ -1,3 +1,4 @@
+import { mergeFieldEvidence } from './fieldEvidence'
 import {
   FamilyTreeData,
   PersonData,
@@ -137,6 +138,7 @@ function fillPerson(existing: PersonData, incoming: PersonData): PersonData {
     source_file_ids: unionIds(existing.source_file_ids, incoming.source_file_ids),
     extraction_mode: existing.extraction_mode ?? incoming.extraction_mode,
     extraction_notes: unionIds(existing.extraction_notes, incoming.extraction_notes),
+    field_evidence: mergeFieldEvidence(existing.field_evidence, incoming.field_evidence),
     extracted_evidence: unionIds(existing.extracted_evidence, incoming.extracted_evidence),
     source_pages: [...new Map([...(existing.source_pages ?? []), ...(incoming.source_pages ?? [])].map(page => [`${page.fileId}:${page.page}`, page])).values()],
     // 読み取り失敗は、片方でも読めていれば解消したものとして扱う。
