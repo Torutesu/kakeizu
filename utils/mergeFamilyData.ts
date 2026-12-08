@@ -40,6 +40,16 @@ function nameKey(person: PersonData): string {
   return `${surname}|${given}`
 }
 
+function hasReadableFullName(person: PersonData): boolean {
+  // 父母欄などの名前だけの記載を、姓が空欄という一致で同一人物にしない。
+  return !!person.name?.surname?.trim() && !!person.name?.given_name?.trim() && !person.unreadable?.includes('name')
+}
+
+function fullBirthKey(person: PersonData): string | null {
+  if (!hasReadableFullName(person) || person.unreadable?.includes('birth_date') || !/^\d{4}-\d{2}-\d{2}$/.test(person.birth?.date ?? '')) return null
+  return `${nameKey(person)}|${person.birth.date}`
+}
+
 function isSamePerson(existing: PersonData, incoming: PersonData): boolean {
   if (nameKey(existing) !== nameKey(incoming)) return false
   if (existing.unreadable?.includes('birth_date') || incoming.unreadable?.includes('birth_date')) return false
@@ -188,6 +198,13 @@ export function mergeFamilyTreeData(
   }
 
   const pending: PersonData[] = []
+  // 既存側だけが一意でも、今回側に同じ候補が複数あれば対応先は確定できない。
+  // 順番で最初の人物を選ばず、原本で確かめるまで別々の人物として保持する。
+  const incomingBirthCounts = new Map<string, number>()
+  for (const person of incoming.people) {
+    const key = fullBirthKey(person)
+    if (key) incomingBirthCounts.set(key, (incomingBirthCounts.get(key) ?? 0) + 1)
+  }
   incoming.people.forEach(incomingPerson => {
     // ルール1: ID一致
     const byIdMatch = byId.get(incomingPerson.id)
@@ -201,13 +218,16 @@ export function mergeFamilyTreeData(
 
     // ルール2・3: 氏名＋生没年による一致
     // 判読不能な氏名の候補値で別書類の人物を確定しない。ID一致・手動統合は既存の扱いを保つ。
-    const candidates = incomingPerson.unreadable?.includes('name') ? []
-      : (byName.get(nameKey(incomingPerson)) ?? []).filter(p => !p.unreadable?.includes('name'))
-    const strictMatch = candidates.find(candidate => isSamePerson(candidate, incomingPerson))
+    const candidates = !hasReadableFullName(incomingPerson) ? []
+      : (byName.get(nameKey(incomingPerson)) ?? []).filter(hasReadableFullName)
+    const strictMatches = candidates.filter(candidate => isSamePerson(candidate, incomingPerson))
     // ルール4: 片方の生年不明でも候補が一意なら同一とみなす
     const factual = incomingPerson.extraction_mode === 'facts' || candidates.some(p => p.extraction_mode === 'facts')
     const fullDateMatches = candidates.filter(p => !p.unreadable?.includes('birth_date') && !incomingPerson.unreadable?.includes('birth_date') && /^\d{4}-\d{2}-\d{2}$/.test(p.birth?.date ?? '') && p.birth.date === incomingPerson.birth?.date && (!p.sex || !incomingPerson.sex || p.sex === incomingPerson.sex))
-    const match = factual ? (fullDateMatches.length === 1 ? fullDateMatches[0] : null) : strictMatch ?? findOnlyCandidateMatch(candidates, incomingPerson)
+    const incomingKey = fullBirthKey(incomingPerson)
+    const match = factual
+      ? (fullDateMatches.length === 1 && incomingKey && incomingBirthCounts.get(incomingKey) === 1 ? fullDateMatches[0] : null)
+      : (strictMatches.length === 1 ? strictMatches[0] : strictMatches.length > 1 ? null : findOnlyCandidateMatch(candidates, incomingPerson))
 
     if (match) {
       const merged = fillPerson(match, incomingPerson)
@@ -223,7 +243,7 @@ export function mergeFamilyTreeData(
   // 旧姓の人は配偶者の同定が済んでから調べる。入力配列の順番では結果を変えない。
   // 同名だけでは統合せず、確定した配偶者と年月日まで一致する婚姻を根拠にする。
   const surnameCandidates = (person: PersonData) => existing.people.filter(candidate => {
-    if (person.unreadable?.includes('name') || candidate.unreadable?.includes('name')) return false
+    if (!hasReadableFullName(person) || !hasReadableFullName(candidate)) return false
     if (!person.name.given_name?.trim() || person.name.given_name.trim() !== candidate.name.given_name?.trim()) return false
     if (person.name.surname === candidate.name.surname) return false
     if (person.sex && candidate.sex && person.sex !== candidate.sex) return false

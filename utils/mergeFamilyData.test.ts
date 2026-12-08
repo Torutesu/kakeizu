@@ -25,6 +25,35 @@ function makeFamily(overrides: Partial<FamilyData> & { id: string; parents: stri
 
 const empty: FamilyTreeData = { people: [], families: [] }
 
+describe('原本で人物を特定できないときの名寄せ', () => {
+  const dated = (id: string, name = { surname: '甲野', given_name: '太郎' }) => makePerson({ id, name, extraction_mode: 'facts', birth: { date: '1927-10-06', original_date: '昭和二年十月六日', place: null } })
+  it.each([{ surname: '', given_name: '太郎' }, { surname: '甲野', given_name: ' ' }])('氏名の一部が空欄なら、同じ生年月日でも別人として出典を残す', name => {
+    const a: FamilyTreeData = { people: [{ ...dated('a', name), source_file_ids: ['file-a'] }], families: [] }
+    const b: FamilyTreeData = { people: [{ ...dated('b', name), source_file_ids: ['file-b'] }], families: [] }
+    const result = mergeFamilyTreeData(a, b).data
+    expect(result.people.map(p => p.source_file_ids)).toEqual([['file-a'], ['file-b']])
+    expect(mergeFamilyTreeData(result, b).data.people).toHaveLength(2)
+  })
+  it('今回側に同名同生日の候補が複数あれば、別々の関係を一人へまとめない', () => {
+    const a: FamilyTreeData = { people: [dated('a')], families: [] }
+    const b: FamilyTreeData = { people: [dated('b'), dated('c'), dated('child', { surname: '甲野', given_name: '子' })], families: [makeFamily({ id: 'f', parents: ['b'], children: ['child'] }), makeFamily({ id: 'g', parents: ['c'], children: [], relation_type: 'adoption' })] }
+    for (const people of [b.people, [...b.people].reverse()]) {
+      const result = mergeFamilyTreeData(a, { ...b, people }).data
+      expect(result.people).toHaveLength(4)
+      expect(result.families.map(f => f.parents)).toEqual([['b'], ['c']])
+    }
+  })
+  it('旧形式でも既存候補が複数なら配列の先頭で同一人物を決めない', () => {
+    const legacy = (id: string) => ({ ...dated(id), extraction_mode: undefined })
+    const result = mergeFamilyTreeData({ people: [legacy('a'), legacy('b')], families: [] }, { people: [legacy('c')], families: [] })
+    expect(result.data.people).toHaveLength(3)
+  })
+  it('氏名が不完全でも、利用者が統合した人物の再取込は復活させない', () => {
+    const a = { ...dated('a', { surname: '', given_name: '太郎' }), merged_from_ids: ['b'] }
+    expect(mergeFamilyTreeData({ people: [a], families: [] }, { people: [dated('b')], families: [] }).data.people.map(p => p.id)).toEqual(['a'])
+  })
+})
+
 describe('mergeFamilyTreeData: 人物の名寄せ', () => {
   it('手動統合後の途中結果を再受信しても統合元を復活させず関係を統合先へ向ける', () => {
     const existing: FamilyTreeData = { people: [makePerson({ id: 'keep', merged_from_ids: ['drop'] })], families: [] }
