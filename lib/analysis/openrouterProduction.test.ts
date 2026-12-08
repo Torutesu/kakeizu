@@ -23,6 +23,25 @@ beforeEach(() => {
   vi.stubEnv('ANALYSIS_ENSEMBLE', 'true')
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
+it.each([true, false])('新しい人物欄計画だけ低思考を指定し、罫線の有無に応じた画像と指示を送る: %s', async ruled => {
+  const bytes = await sharp(Buffer.from(`<svg width="900" height="600"><rect width="100%" height="100%" fill="white"/>${ruled ? '<path d="M0 380H900" stroke="black" stroke-width="3"/>' : ''}</svg>`)).png().toBuffer()
+  const image = { parts: [{ mimeType: 'image/png', base64Data: bytes.toString('base64') }] }
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: '{"people":[],"relations":[],"registry":null}' } }] }) })
+  expect((await runOpenRouterProduction(image, { part: 0, page: 1, tile: -1, layout: 'identity-panel' }, true)).success).toBe(true)
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+  expect(body.reasoning).toEqual({ effort: 'low' })
+  expect(body.max_tokens).toBe(32768)
+  expect(body.provider).toMatchObject({ only: ['google-vertex'], allow_fallbacks: false, data_collection: 'deny', zdr: true })
+  expect(body.messages[1].content.filter((c: { type: string }) => c.type === 'image_url')).toHaveLength(ruled ? 3 : 1)
+  expect(body.messages[1].content[0].text.includes('2・3枚目')).toBe(ruled)
+  expect(body.response_format.json_schema.name).toBe('koseki_facts')
+})
+
+it('人物欄計画はページ全体の記載抽出以外へ流用しない', async () => {
+  expect((await runOpenRouterProduction(input, { part: 0, page: 1, tile: -1, layout: 'identity-panel' }, false)).success).toBe(false)
+  expect((await runOpenRouterProduction(input, { part: 0, page: 1, tile: 0, layout: 'identity-panel' }, true)).success).toBe(false)
+  expect(fetchMock).not.toHaveBeenCalled()
+})
 it('罫線回復を指定したページだけ画像を分け、人物・関係の形式を維持する', async () => {
   const bytes = await sharp(Buffer.from('<svg width="900" height="400"><rect width="900" height="400" fill="white"/><path d="M450 0V400" stroke="black" stroke-width="3"/></svg>')).png().toBuffer()
   const image = { parts: [{ mimeType: 'image/png', base64Data: bytes.toString('base64') }] }

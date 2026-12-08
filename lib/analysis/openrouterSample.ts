@@ -13,6 +13,7 @@ import { segmentInput, type AnalysisSegment } from './segments'
 import { AnalysisInput, AnalysisOutcome } from './types'
 import { eventDraftSchema, eventsToDraft, EVENT_SYSTEM, EVENT_TASK } from './eventDraft'
 import { splitRuledColumns } from './personColumns'
+import { identityPanel, IDENTITY_PANEL_TASK } from './identityPanel'
 
 export const OPENROUTER_SAMPLE_MODELS = [
   'google/gemini-4-carbon',
@@ -65,7 +66,14 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
   const scope = scopeHash.digest('hex')
   const signal = AbortSignal.timeout(260_000)
   try {
-    if (segment) input = await segmentInput(input, segment)
+    const panelReading = factsMode && model === 'google/gemini-4-carbon' && segment?.layout === 'identity-panel' && segment.tile === -1
+    if (segment?.layout === 'identity-panel' && !panelReading) throw Error('INVALID_SEGMENT')
+    let panelEnhanced = false
+    if (panelReading && segment) {
+      // 高解像度から全体と補助画像を一緒に作り、検証済みの文字の画素を維持する。
+      const prepared = await identityPanel(await segmentInput(input, segment))
+      input = prepared.input; panelEnhanced = prepared.enhanced
+    } else if (segment) input = await segmentInput(input, segment)
     let columns = 1
     if (experiment?.columns) { const split = await splitRuledColumns(input); input = split.input; columns = split.columns }
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -75,8 +83,9 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
       body: JSON.stringify({
         model,
         stream: false,
-        // 思考の深さは指定せずモデル既定。出力の暴走だけを制限する。
+        // 新しい計画だけ低思考を使う。回答上限自体は縮めず、JSONの途中切れを避ける。
         max_tokens: 32768,
+        ...(panelReading ? { reasoning: { effort: 'low' } } : {}),
         temperature: 0,
         provider: {
           only: ['google-vertex'],
@@ -93,7 +102,7 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
         messages: [
           { role: 'system', content: events ? EVENT_SYSTEM : factsMode ? DRAFT_SYSTEM : KOSEKI_SYSTEM_INSTRUCTION },
           { role: 'user', content: [
-            { type: 'text', text: (events ? EVENT_TASK : factsMode ? DRAFT_TASK : KOSEKI_TASK_PROMPT) + (columns > 1 ? '\n画像は同じページを罫線で分けた全欄です。右から左の順に並べています。境界の重複は同じ記載として扱ってください。' : '') + (segment && segment.tile >= 0 ? '\n今回はページの一部分を読み取ります。1枚目は全体の位置・続柄を理解する補助、2枚目が抽出対象の拡大領域です。2枚目に記載された人物とその関係だけを抽出してください。領域の外の内容や欠けた文字を推測で補わず、判読不能として残してください。' : '') },
+            { type: 'text', text: (events ? EVENT_TASK : factsMode ? DRAFT_TASK : KOSEKI_TASK_PROMPT) + (panelEnhanced ? IDENTITY_PANEL_TASK : '') + (columns > 1 ? '\n画像は同じページを罫線で分けた全欄です。右から左の順に並べています。境界の重複は同じ記載として扱ってください。' : '') + (segment && segment.tile >= 0 ? '\n今回はページの一部分を読み取ります。1枚目は全体の位置・続柄を理解する補助、2枚目が抽出対象の拡大領域です。2枚目に記載された人物とその関係だけを抽出してください。領域の外の内容や欠けた文字を推測で補わず、判読不能として残してください。' : '') },
             ...input.parts.map((part, index) => part.mimeType === 'application/pdf'
               ? { type: 'file', file: { filename: `document-${index + 1}.pdf`, file_data: `data:application/pdf;base64,${part.base64Data}` } }
               : { type: 'image_url', image_url: { url: `data:${part.mimeType};base64,${part.base64Data}` } }),
