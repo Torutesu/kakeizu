@@ -155,6 +155,13 @@ export function parseWareki(text: string | null | undefined): WarekiParseResult 
     era === '明治' &&
     (eraYear < 5 || (eraYear === 5 && (month === null || month < 12 || (month === 12 && (day ?? 1) <= 2))))
 
+  // 誤読で生じた「2月31日」などを確定日付にしない。旧暦には新暦の月末規則を当てない。
+  if (month !== null && (month < 1 || month > 12)) return { date: null, error: '月が1〜12の範囲外です' }
+  if (day !== null && (day < 1 || day > 31)) return { date: null, error: '日が1〜31の範囲外です' }
+  if (!isLunarCalendar && month !== null && day !== null && day > new Date(Date.UTC(year, month, 0)).getUTCDate()) {
+    return { date: null, error: 'その年月に存在しない日付です' }
+  }
+
   return { date: { era, eraYear, year, month, day, isLunarCalendar }, error: null }
 }
 

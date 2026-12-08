@@ -37,16 +37,28 @@ function date(original: string | null) {
   const converted = parsed && !parsed.isLunarCalendar ? `${parsed.year}-${parsed.month === null ? 'XX' : String(parsed.month).padStart(2,'0')}-${parsed.day === null ? 'XX' : String(parsed.day).padStart(2,'0')}` : null
   return { original_date: original, date: validIso ?? converted }
 }
+function dateError(original: string | null): string | null {
+  if (original && /^\d{4}-\d{2}-\d{2}$/.test(original) && !date(original).date) return '存在しない西暦日付です'
+  return parseWareki(original).error
+}
 export function factsToDraft(facts: DraftFacts, scope: string): FamilyTreeData {
   // 重複refはどちらを指すか分からない。人物は残すが、そのrefの関係は結ばない。
   const refs = new Map<string,string>()
   const duplicate = new Set(facts.people.filter((p,i,a)=>a.findIndex(q=>q.ref===p.ref)!==i).map(p=>p.ref))
   const people = facts.people.map((p,index) => {
+    const dateNotes = ([['生年月日',p.birth],['没年月日',p.death]] as const).flatMap(([label,value]) => {
+      const error=dateError(value)
+      return error ? [`${label}の原文は日付として成立しません。原本を確認してください。${error}`] : []
+    })
     const id = `fact-${hash([scope,p.ref,p.surname,p.given_name,p.birth,index])}`
     if (!duplicate.has(p.ref)) refs.set(p.ref,id)
-    return { id, generation: null, sex: p.sex, name: { surname: p.surname, given_name: p.given_name },
-      birth: { ...date(p.birth), place: p.birth_place }, death: { ...date(p.death), place: p.death_place }, unreadable: p.unreadable, relation_to_family_head: p.relation_to_head,
-      extraction_mode: 'facts' as const, extraction_notes: [...p.notes, ...(!p.surname.trim() || !p.given_name.trim() ? ['氏名の一部をこのページだけでは確定できません。姓や名前を原本で確認してください。'] : []), ...(duplicate.has(p.ref) ? ['人物の参照が重複しています。原本で関係を確認してください。'] : [])],
+    // 値と判読不能が同時に返っても、確定値へ昇格させない。原文候補は照合用に残す。
+    const birth = date(p.birth), death = date(p.death)
+    if (p.unreadable.includes('birth_date')) birth.date = null
+    if (p.unreadable.includes('death_date')) death.date = null
+    return { id, generation: null, sex: p.unreadable.includes('sex') ? null : p.sex, name: { surname: p.surname, given_name: p.given_name },
+      birth: { ...birth, place: p.birth_place }, death: { ...death, place: p.death_place }, unreadable: p.unreadable, relation_to_family_head: p.relation_to_head,
+      extraction_mode: 'facts' as const, extraction_notes: [...p.notes, ...dateNotes, ...(!p.surname.trim() || !p.given_name.trim() ? ['氏名の一部をこのページだけでは確定できません。姓や名前を原本で確認してください。'] : []), ...(duplicate.has(p.ref) ? ['人物の参照が重複しています。原本で関係を確認してください。'] : [])],
       extracted_evidence: facts.relations.filter(r=>r.from===p.ref || r.to===p.ref).map(r=>r.evidence).filter(Boolean),
     }
   })
@@ -77,6 +89,8 @@ export function factsToDraft(facts: DraftFacts, scope: string): FamilyTreeData {
     if(!family){family={id:`family-${hash([scope,pair.parents,'blood'])}`,parents:pair.parents,children:[],marriage_date:date(null),divorce_date:date(null),relation_type:'blood'};families.push(family)}
     for(const [field,value] of [['marriage_date',pair.marriage],['divorce_date',pair.divorce]] as const) {
       if(!value)continue
+      const error=dateError(value)
+      if(error) crossCheckIssues.push({code:'draft_pending',severity:'warning',personIds:pair.parents,message:`婚姻・離婚日の原文は日付として成立しません。原本を確認してください。${error}`})
       if(family[field].original_date && family[field].original_date!==value) crossCheckIssues.push({code:'source_date_conflict',severity:'warning',personIds:pair.parents,message:`日付の記載が食い違っています: ${family[field].original_date} / ${value}。原本を確認してください。`})
       else family[field]=date(value)
     }

@@ -140,3 +140,12 @@ it('戸籍の大字を日付計算に使い、拾日を日不明として落と�
   expect(parseWareki('昭和弐年拾月六日').date).toMatchObject({ year: 1927, month: 10, day: 6 })
   expect(parseWareki('昭和五年四月拾五日').date).toMatchObject({ year: 1930, month: 4, day: 15 })
 })
+
+it('誤読された月末・月日を確定日付にせず、うるう年と旧暦を区別する', () => {
+  for (const value of ['昭和20年2月29日','平成30年4月31日','令和5年13月1日','令和5年1月0日']) {
+    expect(parseWareki(value).date).toBeNull()
+    expect(parseWareki(value).error).toBeTruthy()
+  }
+  expect(parseWareki('昭和19年2月29日').date).toMatchObject({year:1944,month:2,day:29})
+  expect(parseWareki('明治3年2月30日').date?.isLunarCalendar).toBe(true)
+})

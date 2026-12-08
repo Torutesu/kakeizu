@@ -368,6 +368,21 @@ describe('mergeFamilyTreeData: 戸籍の統合', () => {
 })
 
 describe('読み取り失敗の引き継ぎ（要件v1.1 4.4）', () => {
+  it('別書類に記載がないだけでは判読不能を解除しない', () => {
+    const uncertain = makePerson({id:'p1',unreadable:['death_date','birth_place']})
+    const absent = makePerson({id:'p1'})
+    for(const [a,b] of [[uncertain,absent],[absent,uncertain]]) {
+      const {data}=mergeFamilyTreeData({people:[a],families:[]},{people:[b],families:[]})
+      expect(data.people[0].unreadable).toEqual(['death_date','birth_place'])
+    }
+  })
+  it('旧結果の不確かな値を優先保持した場合は確認事項も保持する', () => {
+    const uncertain=makePerson({id:'p1',birth:{original_date:'候補',date:'1900-01-01',place:null},unreadable:['birth_date']})
+    const clear=makePerson({id:'p1',birth:{original_date:'確定',date:'1900-01-02',place:null}})
+    const {data}=mergeFamilyTreeData({people:[uncertain],families:[]},{people:[clear],families:[]})
+    expect(data.people[0].birth.date).toBe('1900-01-01')
+    expect(data.people[0].unreadable).toContain('birth_date')
+  })
   it('片方の書類で読めていれば、読み取り失敗は解消する', () => {
     const existing: FamilyTreeData = {
       people: [makePerson({ id: 'p1', unreadable: ['birth_date', 'death_date'] })],
@@ -474,4 +489,11 @@ it('統合時の日付不一致を残し、同じ保存済み結果を取り込�
   expect(merged.people[0].source_file_ids).toEqual(['file-a', 'file-b'])
   expect(merged.crossCheckIssues?.[0].code).toBe('source_date_conflict')
   expect(mergeFamilyTreeData(merged, b).data.crossCheckIssues).toEqual(merged.crossCheckIssues)
+})
+
+it('空文字の既存値を読み取れた証拠にして判読不能を消さない', () => {
+  const a: FamilyTreeData = { people: [makePerson({ id: 'p', birth: { date: null, original_date: null, place: ' ' } })], families: [] }
+  const b: FamilyTreeData = { people: [makePerson({ id: 'p', birth: { date: null, original_date: null, place: null }, unreadable: ['birth_place'] })], families: [] }
+  expect(mergeFamilyTreeData(a, b).data.people[0].unreadable).toContain('birth_place')
+  expect(mergeFamilyTreeData(b, a).data.people[0].unreadable).toContain('birth_place')
 })

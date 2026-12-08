@@ -56,3 +56,39 @@ it('大字の日付を原文を変えずに西暦へ変換する',()=>{
  const data=factsToDraft(facts([person('p1','明治参拾五年五月拾日')]),'page1')
  expect(data.people[0].birth).toMatchObject({original_date:'明治参拾五年五月拾日',date:'1902-05-10'})
 })
+
+it('成立しない日付の原文を残し、確定値を空にして人の確認へ回す',()=>{
+ const data=factsToDraft(facts([person('p1','昭和20年2月31日')]),'page1')
+ expect(data.people[0].birth).toMatchObject({original_date:'昭和20年2月31日',date:null})
+ expect(data.crossCheckIssues).toEqual(expect.arrayContaining([expect.objectContaining({code:'draft_pending',personIds:[data.people[0].id],message:expect.stringContaining('日付として成立しません')})]))
+})
+
+it('西暦と婚姻日の不正値も原文を保持して確認対象にする',()=>{
+ const data=factsToDraft(facts([person('a','2025-02-29'),person('b')],[{...relation('a','b','spouse'),marriage:'昭和20年2月31日'}]),'page1')
+ expect(data.people[0].birth).toMatchObject({original_date:'2025-02-29',date:null})
+ expect(data.families[0].marriage_date).toMatchObject({original_date:'昭和20年2月31日',date:null})
+ expect(data.crossCheckIssues?.filter(issue=>issue.code==='draft_pending')).toHaveLength(2)
+})
+
+it('判読不能と値が同時に返っても生没日・性別を確定せず、原文候補を保持する',()=>{
+ const input={...person('a','昭和20年4月25日'),death:'平成12年1月2日',sex:'female' as const,unreadable:['birth_date','death_date','sex'] as DraftFacts['people'][number]['unreadable']}
+ const p=factsToDraft(facts([input]),'uncertain').people[0]
+ expect(p.birth).toMatchObject({original_date:input.birth,date:null})
+ expect(p.death).toMatchObject({original_date:input.death,date:null})
+ expect(p.sex).toBeNull()
+ expect(p.unreadable).toEqual(input.unreadable)
+})
+
+it('同じ氏名・日付でも判読不能があれば他書類の人物へ自動統合しない',()=>{
+ const clear=factsToDraft(facts([person('a','昭和20年4月25日')]),'clear')
+ for(const field of ['name','birth_date'] as const){
+   const uncertain=factsToDraft(facts([{...person('a','昭和20年4月25日'),unreadable:[field]}]),'uncertain')
+   // 保存済みの旧結果にも、判読不能と変換済み値が共存し得る。
+   uncertain.people[0].birth.date='1945-04-25'
+   expect(mergeFamilyTreeData(clear,uncertain).data.people).toHaveLength(2)
+   expect(mergeFamilyTreeData(uncertain,clear).data.people).toHaveLength(2)
+   expect(mergeFamilyTreeData(uncertain,uncertain).data.people).toHaveLength(1)
+   const legacy=(data:typeof clear)=>({...data,people:data.people.map(p=>({...p,extraction_mode:undefined}))})
+   expect(mergeFamilyTreeData(legacy(clear),legacy(uncertain)).data.people).toHaveLength(2)
+ }
+})
