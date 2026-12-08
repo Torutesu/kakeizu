@@ -241,3 +241,5 @@ pnpm qa:live
 | 2026-10-02 クライアントレビュー前 | Codex | https://kakeizu-five.vercel.app（公開成果物 `kakeizu-b0gkh2chh`、見本専用） | **最終qa:live 32/32成功、失敗0・skip 0・再試行0（12.3分）**。型・lint・ユニット316・E2E46・DB19・build成功。3権限×3幅、実Excelの列・人数、原本PDFの取得、分割PDF全ページ、公開認証画面を確認。招待後の初回設定・再設定導線と分割PDFの余白白紙を修正。実メール到達・初回登録・再ログイン／回復は未実施（独自SMTP未設定）。最新版のDia 2ウィンドウHANDS_ON通しは未完了。[詳細](./CLIENT_REVIEW_2026-10-02.md) |
 
 | 2026-10-20 既存環境更新 | Codex | https://kakeizu-five.vercel.app（`bfce420` / 見本専用） | **qa:live 32/32成功、失敗0・skip 0・再試行0（11.8分）**。0015〜0017、private Realtime、Google無効、healthを確認。型・lint・unit326・E2E46・DB30・build成功。Dia 2窓で取り込み・在席/下書き/取消・並行編集・Undo・オフライン復帰・出力を実施。氏名誤り1件と続柄表記差2件。ダブルクリック起動のみ確証なし（編集ボタンで実施）。[詳細](./HANDS_ON_RESULT_2026-10-20.md) |
+
+| 2026-12-08 汎用改善 | Codex | https://kakeizu-five.vercel.app（アプリ `4aa32cc`） | 型・lint・459ユニット・54 E2E・DB検証・build成功。health正常。元のChromeで見本案件を再読込し、data属性で24人物・保存版数6・保存済み・統合元0件を確認。指定資料の32通76ページはリポジトリ外で解析比較。精度・費用・部分失敗は[改善記録](./HOBBY_IMPROVEMENTS.md)参照。qa:liveは禁止のため未実行。先方案件・Pro・ログアウト・パスワードは未変更。 |
