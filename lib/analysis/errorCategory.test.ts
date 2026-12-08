@@ -6,6 +6,9 @@ describe('機微情報を除いたエラー分類', () => {
   it.each([
     ['MAX_TOKENS 私的な入力', 'MAX_TOKENS', '不完全な結果'],
     ['429 私的な入力', 'RATE_LIMIT', '利用上限'],
+    ['HTTP 402 私的な入力', 'BILLING_ERROR', '料金・利用枠'],
+    ['HTTP 401 私的な入力', 'AUTH_ERROR', '接続設定'],
+    ['HTTP 403 私的な入力', 'AUTH_ERROR', '接続設定'],
     ['503 私的な入力', 'UNAVAILABLE', '混み合っています'],
     ['timed out 私的な入力', 'TIMEOUT', '時間内'],
     ['私的な入力', 'PROVIDER_ERROR', 'AIで読み取れませんでした'],
@@ -15,6 +18,7 @@ describe('機微情報を除いたエラー分類', () => {
   })
   it('非Errorや中断例外の本文を返さない', () => {
     expect(analysisErrorCategory({ detail: '私的な入力' })).toBe('PROVIDER_ERROR')
+    expect(analysisErrorCategory({ status: 402, detail: '私的な入力' })).toBe('BILLING_ERROR')
     const abort = new Error('私的な入力')
     abort.name = 'AbortError'
     expect(analysisErrorCategory(abort)).toBe('TIMEOUT')

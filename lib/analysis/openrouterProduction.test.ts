@@ -52,10 +52,10 @@ it('確認済みの本番経路だけへ一度送信し、照合を開始しな�
   expect(body.messages[1].content[1].file.file_data).toBe(`data:application/pdf;base64,${input.parts[0].base64Data}`)
   expect(body).not.toHaveProperty('reasoning')
 })
-it('失敗時に無料キーや他社へ逃がさず、本文をログや画面へ出さない', async () => {
+it.each([[503, 'UNAVAILABLE'], [402, 'BILLING_ERROR'], [401, 'AUTH_ERROR'], [403, 'AUTH_ERROR']] as const)('HTTP %iでも無料キーや他社へ逃がさず、本文を読まずに分類する', async (status, category) => {
   const readBody = vi.fn()
-  fetchMock.mockResolvedValue({ ok: false, status: 503, json: readBody })
-  expect((await runKosekiAnalysis(input)).success).toBe(false)
+  fetchMock.mockResolvedValue({ ok: false, status, json: readBody })
+  expect(await runKosekiAnalysis(input)).toEqual({ success: false, error: `戸籍の解析に失敗しました: ${category}` })
   expect(fetchMock).toHaveBeenCalledTimes(1)
   expect(readBody).not.toHaveBeenCalled()
 })

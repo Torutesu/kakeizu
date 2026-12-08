@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runAnalysisStep } from './step'
 import { runKosekiAnalysis } from './index'
-import { planSegments, type SegmentProgress } from './segments'
+import { planSegments, planPageRecovery, type SegmentProgress } from './segments'
+import { analysisErrorCategory } from './errorCategory'
 vi.mock('./index', () => ({ runKosekiAnalysis: vi.fn() }))
-vi.mock('./segments', () => ({ planSegments: vi.fn() }))
+vi.mock('./segments', () => ({ planSegments: vi.fn(), planPageRecovery: vi.fn() }))
 const empty = { people: [], families: [] }
 const input = { parts: [] }
 const a = { part: 0, page: 1, tile: 0 }, b = { part: 0, page: 1, tile: 1 }
@@ -40,13 +41,44 @@ it('学習不使用の未確認や料金制限では領域解析を開始しな�
   expect(result.continue).toBeUndefined()
   expect(planSegments).not.toHaveBeenCalled()
 })
+it.each([401, 402, 403])('HTTP %iでは成功分と未処理の位置を保ち、次のページ・領域を送らない', async status => {
+  const previous = { people: [{ id: 'saved', name: { surname: '見本', given_name: '太郎' }, sex: null, generation: null, birth: { date: null, original_date: null, place: null }, death: { date: null, original_date: null, place: null } }], families: [] }
+  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: analysisErrorCategory(new Error(`HTTP ${status}`)) })
+  for (const tile of [-1, 0]) {
+    const progress = { ...initial, factsMode: true, completed: 2, total: 4, remaining: [{ ...a, tile }, b] }
+    const result = await runAnalysisStep(input, previous, progress, ['f'])
+    expect(result.data).toBe(previous)
+    expect(result.progress).toBe(progress)
+    expect(result.continue).toBeUndefined()
+    expect(result.error).toContain('停止')
+  }
+  expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+  expect(planPageRecovery).not.toHaveBeenCalled()
+})
 it('時間切れの全ページを4領域に分け、成功ページは読み直さない', async () => {
+  vi.stubEnv('KOSEKI_COLUMN_RECOVERY', 'true')
   const whole = { part: 0, page: 2, tile: -1 }
   vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: 'TIMEOUT' })
   const result = await runAnalysisStep(input, empty, { factsMode: true, remaining: [whole], failed: [], completed: 1, total: 2 }, ['f'])
   expect(result.continue).toBe(true)
-  expect(result.progress).toMatchObject({ completed: 1, total: 5, failed: [], remaining: [0,1,2,3].map(tile => ({...whole,tile})) })
+  expect(result.progress).toMatchObject({ completed: 1, total: 2, failed: [], remaining: [], recovery:whole })
+  expect(planPageRecovery).not.toHaveBeenCalled()
+  const tiles=[0,1,2,3].map(tile=>({...whole,tile,layout:'columns' as const}))
+  vi.mocked(planPageRecovery).mockResolvedValue(tiles)
+  const planned=await runAnalysisStep(input,result.data!,result.progress!,['f'])
+  expect(planned.progress).toMatchObject({completed:1,total:5,remaining:tiles})
+  expect(planned.progress?.recovery).toBeUndefined()
+  expect(runKosekiAnalysis).toHaveBeenCalledTimes(1)
   expect(result.error).toBeUndefined()
+})
+it('既定の四隅分割では余分な計画リクエストを増やさない', async () => {
+  vi.stubEnv('KOSEKI_COLUMN_RECOVERY', '')
+  const whole = { part: 0, page: 1, tile: -1 }
+  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: 'TIMEOUT' })
+  const result = await runAnalysisStep(input, empty, { factsMode: true, remaining: [whole], failed: [], completed: 0, total: 1 }, ['f'])
+  expect(result.progress).toMatchObject({remaining:[0,1,2,3].map(tile=>({...whole,tile})),total:4})
+  expect(result.progress?.recovery).toBeUndefined()
+  expect(planPageRecovery).not.toHaveBeenCalled()
 })
 it('分割後の失敗は再分割せず保留し、料金制限でも分割しない', async () => {
   vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: false, error: 'TIMEOUT' })
@@ -57,4 +89,45 @@ it('分割後の失敗は再分割せず保留し、料金制限でも分割し�
   const denied = await runAnalysisStep(input, empty, { factsMode: true, remaining: [{...a,tile:-1}], failed: [], completed: 0, total: 1 }, ['f'])
   expect(denied.continue).toBeUndefined()
   expect(denied.progress?.total).toBe(1)
+})
+
+it('縦分割は2領域だけ同時に開始し、片方の失敗でも成功と残りを保存する', async () => {
+ const segments=[0,1,2,3].map(tile=>({part:0,page:1,tile,layout:'columns' as const}))
+ let resolveFirst!:(result:Awaited<ReturnType<typeof runKosekiAnalysis>>)=>void
+ vi.mocked(runKosekiAnalysis).mockImplementationOnce(()=>new Promise(resolve=>{resolveFirst=resolve}))
+   .mockResolvedValueOnce({success:false,error:'TIMEOUT'})
+ const running=runAnalysisStep(input,empty,{factsMode:true,remaining:segments,failed:[],completed:0,total:4},['f'])
+ expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+ resolveFirst({success:true,data:{people:[],families:[]},provider:'openrouter',model:'fixed',usage:null})
+ const result=await running
+ expect(result.progress).toMatchObject({remaining:segments.slice(2),failed:[segments[1]],completed:1,total:4})
+ expect(result.continue).toBe(true)
+})
+
+it.each(['RATE_LIMIT', 'BILLING_ERROR', 'AUTH_ERROR'])('並行中の%sでも成功した領域を残し、後続を自動送信しない', async error => {
+ const segments=[0,1,2,3].map(tile=>({part:0,page:1,tile,layout:'columns' as const}))
+ vi.mocked(runKosekiAnalysis).mockResolvedValueOnce({success:true,data:empty,provider:'openrouter',model:'fixed',usage:null})
+   .mockResolvedValueOnce({success:false,error})
+ const result=await runAnalysisStep(input,empty,{factsMode:true,remaining:segments,failed:[],completed:0,total:4},['f'])
+ expect(result.progress).toMatchObject({remaining:segments.slice(2),failed:[segments[1]],completed:1})
+ expect(result.continue).toBe(false)
+ expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+})
+
+it('並行の完了順が逆でも既存人物と両方の出典を保持し、成功領域を再送しない', async () => {
+ const person=(id:string)=>({id,name:{surname:'見本',given_name:id},sex:null,generation:null,birth:{date:null,original_date:null,place:null},death:{date:null,original_date:null,place:null}})
+ const success=(id:string)=>({success:true as const,data:{people:[person(id)],families:[]},provider:'openrouter' as const,model:'fixed',usage:null})
+ const segments=[0,1].map(tile=>({part:0,page:1,tile,layout:'columns' as const}))
+ let finish!:(result:ReturnType<typeof success>)=>void
+ vi.mocked(runKosekiAnalysis).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}))
+   .mockResolvedValueOnce(success('second'))
+ const running=runAnalysisStep(input,{people:[person('existing')],families:[]},{factsMode:true,remaining:segments,failed:[],completed:0,total:2},['f'])
+ await Promise.resolve()
+ finish(success('first'))
+ const result=await running
+ expect(result.data?.people.map(p=>p.id)).toEqual(['existing','first','second'])
+ expect(result.data?.people.slice(1).map(p=>p.source_pages)).toEqual([[{fileId:'f',page:1}],[{fileId:'f',page:1}]])
+ expect(result.progress).toMatchObject({completed:2,remaining:[],failed:[]})
+ await runAnalysisStep(input,result.data!,result.progress!,['f'])
+ expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
 })
