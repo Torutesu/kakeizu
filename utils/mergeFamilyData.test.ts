@@ -25,6 +25,45 @@ function makeFamily(overrides: Partial<FamilyData> & { id: string; parents: stri
 
 const empty: FamilyTreeData = { people: [], families: [] }
 
+describe('日付原文と換算値を同じ記載として保持する', () => {
+  const raw = { date: null, original_date: '昭和二十年四月不詳', place: null }
+  const clear = { date: '1947-04-25', original_date: '昭和二十二年四月二十五日', place: null }
+  it.each(['birth', 'death'] as const)('%sの空欄補完で古い原文と新しい日付を組み合わせない', field => {
+    const a: FamilyTreeData = { people: [makePerson({ id: 'p', [field]: raw })], families: [] }
+    const b: FamilyTreeData = { people: [makePerson({ id: 'p', [field]: clear })], families: [] }
+    const result = mergeFamilyTreeData(a, b).data
+    expect(result.people[0][field]).toEqual(clear)
+    expect(result.crossCheckIssues?.[0].message).toContain(raw.original_date)
+    expect(mergeFamilyTreeData(result, b).data.crossCheckIssues).toEqual(result.crossCheckIssues)
+    expect(a.people[0][field]).toEqual(raw)
+  })
+  it('既存の確定日と異なる候補の原文を結び付けず、双方を照合対象に残す', () => {
+    const a: FamilyTreeData = { people: [makePerson({ id: 'p', birth: { date: '1945-04-25', original_date: null, place: null } })], families: [] }
+    const b: FamilyTreeData = { people: [makePerson({ id: 'p', birth: clear })], families: [] }
+    const result = mergeFamilyTreeData(a, b).data
+    expect(result.people[0].birth).toEqual(a.people[0].birth)
+    expect(result.crossCheckIssues?.[0].message).toContain(clear.original_date)
+    const equal = mergeFamilyTreeData(a, { ...b, people: [makePerson({ id: 'p', birth: { ...clear, date: '1945-04-25', original_date: '昭和二十年四月二十五日' } })] }).data
+    expect(equal.people[0].birth.original_date).toBe('昭和二十年四月二十五日')
+    expect(equal.crossCheckIssues ?? []).toEqual([])
+  })
+  it.each(['marriage_date', 'divorce_date'] as const)('%sでも原文と日付を一緒に補完し、古い原文を照合用に残す', field => {
+    const a: FamilyTreeData = { people: [makePerson({ id: 'p' })], families: [makeFamily({ id: 'f', parents: ['p'], [field]: raw })] }
+    const b: FamilyTreeData = { people: [makePerson({ id: 'p' })], families: [makeFamily({ id: 'f', parents: ['p'], [field]: clear })] }
+    const result = mergeFamilyTreeData(a, b).data
+    expect(result.families[0][field]).toEqual({ date: clear.date, original_date: clear.original_date })
+    expect(result.crossCheckIssues?.[0].message).toContain(raw.original_date)
+    expect(mergeFamilyTreeData(result, b).data.crossCheckIssues).toEqual(result.crossCheckIssues)
+  })
+  it('双方が換算不能でも原文の違いを消さない', () => {
+    const a: FamilyTreeData = { people: [makePerson({ id: 'p', birth: raw })], families: [] }
+    const b: FamilyTreeData = { people: [makePerson({ id: 'p', birth: { ...raw, original_date: '大正年不詳' } })], families: [] }
+    const result = mergeFamilyTreeData(a, b).data
+    expect(result.people[0].birth).toEqual(raw)
+    expect(result.crossCheckIssues?.[0].message).toContain('大正年不詳')
+  })
+})
+
 describe('原本で人物を特定できないときの名寄せ', () => {
   const dated = (id: string, name = { surname: '甲野', given_name: '太郎' }) => makePerson({ id, name, extraction_mode: 'facts', birth: { date: '1927-10-06', original_date: '昭和二年十月六日', place: null } })
   it.each([{ surname: '', given_name: '太郎' }, { surname: '甲野', given_name: ' ' }])('氏名の一部が空欄なら、同じ生年月日でも別人として出典を残す', name => {

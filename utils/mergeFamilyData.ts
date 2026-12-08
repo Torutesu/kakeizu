@@ -103,6 +103,27 @@ function unionIds(a: string[] | undefined, b: string[] | undefined): string[] | 
   return merged.length > 0 ? merged : undefined
 }
 
+type DatePair = { date: string | null; original_date: string | null }
+function mergeDatePair(existing: DatePair = { date: null, original_date: null }, incoming: DatePair = { date: null, original_date: null }): DatePair {
+  // 原文と換算値は一つの記載。別々に補完すると、別の日付を根拠として表示してしまう。
+  if (existing.date != null) return {
+    date: existing.date,
+    original_date: existing.original_date ?? (existing.date === incoming.date ? incoming.original_date : null),
+  }
+  if (incoming.date != null) return { date: incoming.date, original_date: incoming.original_date }
+  return { date: null, original_date: existing.original_date ?? incoming.original_date }
+}
+
+function datePairConflict(a: DatePair = { date: null, original_date: null }, b: DatePair = { date: null, original_date: null }): boolean {
+  if (a.date && b.date) return a.date !== b.date
+  // 換算できない原文も照合対象。採用されなかった記載を失わないよう指摘に残す。
+  if (a.original_date && a.original_date === b.original_date) return false
+  return !!(a.date || a.original_date) && !!(b.date || b.original_date)
+}
+function describeDatePair(value: DatePair): string {
+  return [value.original_date, value.date].filter(Boolean).join(' / ') || '記載なし'
+}
+
 function mergeUnreadable(existing: PersonData, incoming: PersonData): UnreadableField[] {
   const blank = (field: unknown) => field == null || (typeof field === 'string' && !field.trim())
   const value = (person: PersonData, key: UnreadableField) => {
@@ -132,13 +153,11 @@ function fillPerson(existing: PersonData, incoming: PersonData): PersonData {
     generation: existing.generation ?? incoming.generation,
     sex: existing.sex ?? incoming.sex,
     birth: {
-      original_date: existing.birth?.original_date ?? incoming.birth?.original_date ?? null,
-      date: existing.birth?.date ?? incoming.birth?.date ?? null,
+      ...mergeDatePair(existing.birth, incoming.birth),
       place: existing.birth?.place ?? incoming.birth?.place ?? null,
     },
     death: {
-      original_date: existing.death?.original_date ?? incoming.death?.original_date ?? null,
-      date: existing.death?.date ?? incoming.death?.date ?? null,
+      ...mergeDatePair(existing.death, incoming.death),
       place: existing.death?.place ?? incoming.death?.place ?? null,
     },
     relation_to_family_head:
@@ -301,22 +320,14 @@ export function mergeFamilyTreeData(
     const target = familyByKey.get(familyKey(remapped))
     if (target) {
       for (const [field, label] of [['marriage_date', '婚姻日'], ['divorce_date', '離婚日']] as const) {
-        const a = target[field]?.date, b = remapped[field]?.date
-        if (a && b && a !== b) dateIssues.push({ severity: 'warning', code: 'source_date_conflict',
-          personIds: [...target.parents], message: `${label}が書類間で食い違います（保存済み: ${a} / 今回: ${b}）。出典を照合してください。` })
+        const a = target[field], b = remapped[field]
+        if (datePairConflict(a, b)) dateIssues.push({ severity: 'warning', code: 'source_date_conflict',
+          personIds: [...target.parents], message: `${label}に異なる記載があります（保存済み: ${describeDatePair(a)} / 今回: ${describeDatePair(b)}）。出典を照合してください。` })
       }
       // 子は和集合、日付は既存優先で補完
       target.children = [...new Set([...target.children, ...remapped.children])]
-      target.marriage_date = {
-        original_date:
-          target.marriage_date?.original_date ?? remapped.marriage_date?.original_date ?? null,
-        date: target.marriage_date?.date ?? remapped.marriage_date?.date ?? null,
-      }
-      target.divorce_date = {
-        original_date:
-          target.divorce_date?.original_date ?? remapped.divorce_date?.original_date ?? null,
-        date: target.divorce_date?.date ?? remapped.divorce_date?.date ?? null,
-      }
+      target.marriage_date = mergeDatePair(target.marriage_date, remapped.marriage_date)
+      target.divorce_date = mergeDatePair(target.divorce_date, remapped.divorce_date)
       return
     }
 
@@ -382,9 +393,9 @@ export function mergeFamilyTreeData(
     const kept = existing.people.find(p => p.id === idMap.get(candidate.id))
     if (!kept) continue
     for (const [field, label] of [['birth', '生年月日'], ['death', '没年月日']] as const) {
-      const a = kept[field]?.date, b = candidate[field]?.date
-      if (a && b && a !== b) dateIssues.push({ severity: 'warning', code: 'source_date_conflict',
-        personIds: [kept.id], message: `${label}が書類間で食い違います（保存済み: ${a} / 今回: ${b}）。出典を照合してください。` })
+      const a = kept[field], b = candidate[field]
+      if (datePairConflict(a, b)) dateIssues.push({ severity: 'warning', code: 'source_date_conflict',
+        personIds: [kept.id], message: `${label}に異なる記載があります（保存済み: ${describeDatePair(a)} / 今回: ${describeDatePair(b)}）。出典を照合してください。` })
     }
   }
   const remappedIncomingIssues = (incoming.crossCheckIssues ?? []).map(issue => ({
