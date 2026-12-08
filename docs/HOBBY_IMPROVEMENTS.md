@@ -410,4 +410,10 @@ Apple EventsのJSが拒否されたため、同じタブのDevToolsをネイテ�
 今回の追加AI送信・追加API費用は0。残額約1.55 USDは前回の最終確認値で、今回は再取得していない。
 非公開の比較コードと結果はリポジトリ外 `2026-12-08/identity-review/` の `replay.ts` / `report.json` に保存。
 
-型・lint・516ユニット・55 E2E・DB検証が成功。公開状態は追記する。
+型・lint・516ユニット・55 E2E・DB検証・buildが成功。
+アプリ `acc30d6` を `dpl_ACPxb457UJr1b9rJWmEpyYjeRyKT` として公開した。
+固定URLは https://kakeizu-cm6okjt1u-torutesus-projects.vercel.app 、公開URLは https://kakeizu-five.vercel.app 。
+直前版は `fabbc78` / `dpl_6SJ7xiQZYc7aBC99jcSVp5BvWCsn`。
+healthでGoogle Vertex限定・学習不使用・fallback不可・Realtime有効・hnd1を確認。
+開いているChromeの見本案件を再読込し、data属性で24人・保存済み・版数7・統合元0件を確認した。
+新規AI取込を伴う公開ジョブの検証は今回は行っていない。先方案件・Pro・qa:live・認証操作は未実施。
