@@ -245,3 +245,5 @@ pnpm qa:live
 | 2026-12-08 汎用改善 | Codex | https://kakeizu-five.vercel.app（アプリ `4aa32cc`） | 型・lint・459ユニット・54 E2E・DB検証・build成功。health正常。元のChromeで見本案件を再読込し、data属性で24人物・保存版数6・保存済み・統合元0件を確認。指定資料の32通76ページはリポジトリ外で解析比較。精度・費用・部分失敗は[改善記録](./HOBBY_IMPROVEMENTS.md)参照。qa:liveは禁止のため未実行。先方案件・Pro・ログアウト・パスワードは未変更。 |
 
 | 2026-12-08 項目別照合 | Codex | https://kakeizu-five.vercel.app（`b4e91d3`） | 型・lint・480ユニット・55 E2E・DB・build成功。公開Chromeの見本で原本表示・範囲指定・AI応答19.872秒・候補1件・現在値不変・再読込後の24人/保存版数7/範囲復元を確認。実資料の全ページ範囲比較は1/7で改善せず、全ページ送信は画面/APIで禁止。qa:liveは依頼により未実行。先方案件は未操作。[詳細](./HOBBY_IMPROVEMENTS.md) |
+
+| 2026-12-08 時間短縮・再読取削減 | Codex | https://kakeizu-five.vercel.app（`fabbc78`） | 型・lint・511ユニット・55 E2E・DB・build成功。残枠に応じた2ページ並行と、時間切れだけの罫線再読取を公開。見本2ページの実AI処理141.254秒・2/2完了、公開Chrome再表示後24人/保存版数7をdata属性で確認。実資料の再構成比較は再読取の取得済みトークン約45%減、固定日付3/7のままで精度向上は未達。qa:liveは未実行。先方案件・プラン・認証情報は未変更。[詳細と限界](./HOBBY_IMPROVEMENTS.md) |
