@@ -14,6 +14,7 @@ import { AnalysisInput, AnalysisOutcome } from './types'
 import { eventDraftSchema, eventsToDraft, EVENT_SYSTEM, EVENT_TASK } from './eventDraft'
 import { splitRuledColumns } from './personColumns'
 import { identityPanel, IDENTITY_PANEL_TASK } from './identityPanel'
+import { compactFactsSchema, expandCompactFacts, COMPACT_TASK } from './compactFacts'
 
 export const OPENROUTER_SAMPLE_MODELS = [
   'google/gemini-4-carbon',
@@ -62,12 +63,16 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
   if (!apiKey) return { success: false, error: '解析用のAPIキーが設定されていません。' }
   const scopeHash = createHash('sha256')
   for (const part of input.parts) scopeHash.update(part.base64Data)
-  scopeHash.update(JSON.stringify(segment ?? null))
+  // 通信上のキーの長さで人物IDを変えず、同じ原本の保存・手動統合との対応を保つ。
+  const identitySegment = segment ? (({ format: _format, ...identity }) => identity)(segment) : null
+  scopeHash.update(JSON.stringify(identitySegment))
   const scope = scopeHash.digest('hex')
   const signal = AbortSignal.timeout(260_000)
   try {
     const panelReading = factsMode && model === 'google/gemini-4-carbon' && segment?.layout === 'identity-panel' && segment.tile === -1
     if (segment?.layout === 'identity-panel' && !panelReading) throw Error('INVALID_SEGMENT')
+    const compactReading = segment?.format === 'compact'
+    if (compactReading && (!panelReading || experiment)) throw Error('INVALID_SEGMENT')
     let panelEnhanced = false
     if (panelReading && segment) {
       // 高解像度から全体と補助画像を一緒に作り、検証済みの文字の画素を維持する。
@@ -98,11 +103,11 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
         },
         // 未対応時に外部OCRへ転送する既定動作を避ける。
         plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }],
-        response_format: events ? zodResponseFormat(eventDraftSchema, 'koseki_events') : factsMode ? zodResponseFormat(draftFactsSchema, 'koseki_facts') : zodResponseFormat(kosekiResultSchema, 'koseki_result'),
+        response_format: compactReading ? zodResponseFormat(compactFactsSchema, 'koseki_compact') : events ? zodResponseFormat(eventDraftSchema, 'koseki_events') : factsMode ? zodResponseFormat(draftFactsSchema, 'koseki_facts') : zodResponseFormat(kosekiResultSchema, 'koseki_result'),
         messages: [
           { role: 'system', content: events ? EVENT_SYSTEM : factsMode ? DRAFT_SYSTEM : KOSEKI_SYSTEM_INSTRUCTION },
           { role: 'user', content: [
-            { type: 'text', text: (events ? EVENT_TASK : factsMode ? DRAFT_TASK : KOSEKI_TASK_PROMPT) + (panelEnhanced ? IDENTITY_PANEL_TASK : '') + (columns > 1 ? '\n画像は同じページを罫線で分けた全欄です。右から左の順に並べています。境界の重複は同じ記載として扱ってください。' : '') + (segment && segment.tile >= 0 ? '\n今回はページの一部分を読み取ります。1枚目は全体の位置・続柄を理解する補助、2枚目が抽出対象の拡大領域です。2枚目に記載された人物とその関係だけを抽出してください。領域の外の内容や欠けた文字を推測で補わず、判読不能として残してください。' : '') },
+            { type: 'text', text: (events ? EVENT_TASK : factsMode ? DRAFT_TASK : KOSEKI_TASK_PROMPT) + (panelEnhanced ? IDENTITY_PANEL_TASK : '') + (columns > 1 ? '\n画像は同じページを罫線で分けた全欄です。右から左の順に並べています。境界の重複は同じ記載として扱ってください。' : '') + (segment && segment.tile >= 0 ? '\n今回はページの一部分を読み取ります。1枚目は全体の位置・続柄を理解する補助、2枚目が抽出対象の拡大領域です。2枚目に記載された人物とその関係だけを抽出してください。領域の外の内容や欠けた文字を推測で補わず、判読不能として残してください。' : '') + (compactReading ? COMPACT_TASK : '') },
             ...input.parts.map((part, index) => part.mimeType === 'application/pdf'
               ? { type: 'file', file: { filename: `document-${index + 1}.pdf`, file_data: `data:application/pdf;base64,${part.base64Data}` } }
               : { type: 'image_url', image_url: { url: `data:${part.mimeType};base64,${part.base64Data}` } }),
@@ -117,7 +122,11 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
     if (choice?.finish_reason !== 'stop') {
       throw new Error(choice?.finish_reason === 'length' ? 'MAX_TOKENS' : 'NOT_STOPPED')
     }
-    const raw = JSON.parse(choice.message?.content ?? '')
+    const received = JSON.parse(choice.message?.content ?? '')
+    // 保存形式は変えない。判読不能や根拠も含めて元の構造へ戻してから既存の検査を通す。
+    const compactParsed = compactReading ? compactFactsSchema.safeParse(received) : null
+    if (compactParsed && !compactParsed.success) throw Error('INVALID_SCHEMA')
+    const raw = compactParsed?.success ? expandCompactFacts(compactParsed.data) : received
     const parsed = events ? eventDraftSchema.safeParse(raw) : factsMode ? draftFactsSchema.safeParse(raw) : kosekiResultSchema.safeParse(raw)
     if (!parsed.success) throw new Error('INVALID_SCHEMA')
     const data = events ? eventsToDraft(eventDraftSchema.parse(raw), scope) : factsMode ? factsToDraft(draftFactsSchema.parse(raw), scope) : sanitizeFamilyTreeData(kosekiResultSchema.parse(raw))

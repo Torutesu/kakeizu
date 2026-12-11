@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runKosekiAnalysis } from './index'
 import { runOpenRouterProduction, runOpenRouterEventDraft, runOpenRouterLayoutDraft } from './openrouterSample'
 import sharp from 'sharp'
+import { compactFacts } from './compactFacts'
 
 // 外部通信はすべてモック。見本ハッシュと一致しない架空入力で本番ゲートを検証する。
 const input = { parts: [{ mimeType: 'application/pdf', base64Data: Buffer.from('%PDF-fictional').toString('base64') }] }
@@ -102,4 +103,33 @@ it('分割指定でも原本の見本限定・学習不使用の確認を迂回�
   vi.stubEnv('AI_NO_TRAINING_CONFIRMED', 'false')
   expect((await runKosekiAnalysis(input, undefined, true, segment)).success).toBe(false)
   expect(fetchMock).not.toHaveBeenCalled()
+})
+
+it('短い回答形式を指定した新計画だけで使い、保存結果は従来と同じにする', async () => {
+  const image={parts:[{mimeType:'image/png',base64Data:(await sharp({create:{width:100,height:160,channels:3,background:'#fff'}}).png().toBuffer()).toString('base64')}]}
+  const facts={people:[{ref:'p1',surname:'甲野',given_name:'太郎',sex:null,birth:'昭和二年十月六日',death:null,birth_place:null,death_place:null,relation_to_head:null,unreadable:[],notes:[]}],relations:[],registry:null}
+  fetchMock.mockResolvedValue({ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify(compactFacts(facts))}}]})})
+  const result=await runOpenRouterProduction(image,{part:0,page:1,tile:-1,layout:'identity-panel',format:'compact'},true)
+  expect(result.success).toBe(true)
+  if(result.success)expect(result.data.people[0]).toMatchObject({name:{surname:'甲野',given_name:'太郎'},birth:{date:'1927-10-06',original_date:facts.people[0].birth}})
+  const body=JSON.parse(fetchMock.mock.calls[0][1].body)
+  fetchMock.mockResolvedValue({ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify(facts)}}]})})
+  const old=await runOpenRouterProduction(image,{part:0,page:1,tile:-1,layout:'identity-panel'},true)
+  expect(old.success).toBe(true)
+  if(result.success && old.success)expect(result.data).toEqual(old.data)
+  expect(body.response_format.json_schema.name).toBe('koseki_compact')
+  expect(body.reasoning).toEqual({effort:'low'})
+  expect(body.max_tokens).toBe(32768)
+  expect(body.provider).toMatchObject({only:['google-vertex'],allow_fallbacks:false,data_collection:'deny',zdr:true})
+})
+it('短い回答形式を旧形式・回復領域へ混ぜて送らない',async()=>{
+  for(const segment of [{part:0,page:1,tile:0,format:'compact' as const},{part:0,page:1,tile:-1,format:'compact' as const}]){
+    expect((await runOpenRouterProduction(input,segment,true)).success).toBe(false)
+  }
+  expect(fetchMock).not.toHaveBeenCalled()
+})
+it('短い回答形式でも必須情報が欠けた応答を成功扱いにしない',async()=>{
+  const image={parts:[{mimeType:'image/png',base64Data:(await sharp({create:{width:100,height:160,channels:3,background:'#fff'}}).png().toBuffer()).toString('base64')}]}
+  fetchMock.mockResolvedValue({ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:'{"people":[{"id":"p1"}],"relations":[],"registry":null}'}}]})})
+  expect(await runOpenRouterProduction(image,{part:0,page:1,tile:-1,layout:'identity-panel',format:'compact'},true)).toEqual({success:false,error:'戸籍の解析に失敗しました: PROVIDER_ERROR'})
 })

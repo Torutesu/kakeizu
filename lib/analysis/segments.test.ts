@@ -8,7 +8,7 @@ it('新規の計画だけに罫線回復を持たせ、検出できなければ�
   const blank = await make(''), ruled = await make('<path d="M450 0V400" stroke="black" stroke-width="3"/>')
   const segment = { part: 0, page: 1, tile: -1, layout: 'plan-ruled' as const }
   expect(await planSegments(ruled, true)).toMatchObject({ ruledRecovery: true, parallelWholePages: true, total: 1 })
-  expect((await planSegments(ruled, true)).remaining).toEqual([{ part: 0, page: 1, tile: -1, layout: 'identity-panel' }])
+  expect((await planSegments(ruled, true)).remaining).toEqual([{ part: 0, page: 1, tile: -1, layout: 'identity-panel', format: 'compact' }])
   expect(await planRuledRecovery(ruled, segment)).toEqual([{ part: 0, page: 1, tile: -1, layout: 'ruled' }])
   expect(await planRuledRecovery(blank, segment)).toEqual([0, 1, 2, 3].map(tile => ({ part: 0, page: 1, tile })))
   await expect(segmentInput(ruled, segment)).rejects.toThrow('INVALID_SEGMENT')
