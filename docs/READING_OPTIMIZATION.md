@@ -62,3 +62,15 @@
 typecheck・lint・538ユニット・55 E2E・verify:db・本番buildが成功。
 不正な短縮回答も、従来どおり固定分類のPROVIDER_ERRORとして扱うことを確認した。
 一時的な本番環境変数ファイルは削除済み。先方案件・Pro変更・qa:live・ログアウト・パスワード変更は未実施。
+
+## 公開後の確認
+
+アプリ `7ee06ec` を同じブランチへpushし、本番へ公開した。
+デプロイ `dpl_49AbwFYGAHpJQAyGNGbv548BzSBv`（Ready）。
+固定URL: https://kakeizu-hkyp0jcco-torutesus-projects.vercel.app
+公開URL: https://kakeizu-five.vercel.app
+戻し先は直前のアプリ `85cd58a` / `dpl_8M5vQwATSgQQKRGCjrKnWQHRCUae`。
+
+公開URLが今回のデプロイを指すこと、healthでGoogle Vertex限定・学習不使用・fallback不可・Realtime有効・hnd1を確認。
+既存Chromeの見本専用案件だけを再読込し、data属性で24人・保存済み・版数7・統合元0件を確認した。
+公開環境で新規AIジョブは起動していない。実資料の検証は本番読取関数と同じ送信内容・保存結果の照合まで。
