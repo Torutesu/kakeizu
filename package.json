@@ -19,7 +19,9 @@
     "verify:db": "bash scripts/verify-db.sh",
     "qa:live": "playwright test --config playwright.live.config.ts",
     "qa:accounts": "node scripts/qa-accounts.mjs",
-    "qa:samples": "node scripts/make-sample-koseki.mjs"
+    "qa:samples": "node scripts/make-sample-koseki.mjs",
+    "reading:generate": "node scripts/compile-reading-rules.mjs",
+    "reading:check": "node scripts/compile-reading-rules.mjs --check"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.120.0",

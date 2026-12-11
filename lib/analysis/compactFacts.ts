@@ -1,3 +1,4 @@
+import readingRules from './readingRules.generated.json'
 import { z } from 'zod'
 import { draftFactsSchema, type DraftFacts } from './draftFacts'
 
@@ -47,4 +48,4 @@ export function compactFacts(value: DraftFacts): CompactFacts {
   })
 }
 
-export const COMPACT_TASK = '\n出力は指定スキーマの短いキーを使います。人物idがref、関係のa/bがfrom/to、eがevidence、uがuncertainです。項目の意味や原文は省略せず、同じ人物欄の氏名と生没日を対応させてください。'
+export const COMPACT_TASK = readingRules.active.compact
