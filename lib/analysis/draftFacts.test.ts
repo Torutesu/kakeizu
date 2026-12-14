@@ -138,3 +138,21 @@ it('両欄で一致した婚姻届出日は夫婦の要確認に残す', () => {
 it.each(['明治三年一月一日婚姻','昭和十年二月三十日婚姻','昭和二年一月一日入籍後婚姻','昭和三年五月二日婚姻届受理','大正元年八月一日婚姻／大正二年八月一日婚姻','昭和十年一月一日婚姻取消'])('別の出来事・矛盾・換算できない日を補わない %s', evidence => {
   expect(couple(evidence).families[0].marriage_date.date).toBeNull()
 })
+it('出生地・死亡地・続柄も判読不能と示せ、その値は確定値として残さない',()=>{
+ const p={...person('a'),birth_place:'推測の村',death_place:'推測の町',relation_to_head:'長男',unreadable:['birth_place','death_place','relation_to_family_head'] as DraftFacts['people'][number]['unreadable']}
+ const draft=factsToDraft(facts([p]),'unreadable-places')
+ expect(draft.people[0].birth.place).toBeNull()
+ expect(draft.people[0].death.place).toBeNull()
+ expect(draft.people[0].relation_to_family_head).toBeNull()
+ expect(draft.people[0].unreadable).toEqual(['birth_place','death_place','relation_to_family_head'])
+})
+it('どの読み取り形式でも続柄を「父母との続柄」として求める（形式ごとに定義が割れない）',async()=>{
+ const { RELATION_TO_PARENTS_DESCRIPTION, kosekiResultSchema } = await import('./schema')
+ const { draftFactsSchema } = await import('./draftFacts')
+ const { compactFactsSchema } = await import('./compactFacts')
+ const { eventDraftSchema } = await import('./eventDraft')
+ expect(kosekiResultSchema.shape.people.element.shape.relation_to_family_head.description).toBe(RELATION_TO_PARENTS_DESCRIPTION)
+ expect(draftFactsSchema.shape.people.element.shape.relation_to_head.description).toBe(RELATION_TO_PARENTS_DESCRIPTION)
+ expect(compactFactsSchema.shape.people.element.shape.h.description).toBe(RELATION_TO_PARENTS_DESCRIPTION)
+ expect(eventDraftSchema.shape.people.element.shape.head.description).toBe(RELATION_TO_PARENTS_DESCRIPTION)
+})

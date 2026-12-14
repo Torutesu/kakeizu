@@ -1,6 +1,7 @@
 import readingRules from './readingRules.generated.json'
 import { z } from 'zod'
 import { draftFactsSchema, type DraftFacts } from './draftFacts'
+import { RELATION_TO_PARENTS_DESCRIPTION } from './schema'
 
 // 同じ情報を短いキーで返す通信形式。日付・根拠・判読不能を省いて速く見せない。
 const person = draftFactsSchema.shape.people.element.shape
@@ -12,7 +13,7 @@ export const compactFactsSchema = z.object({
     sex: person.sex,
     b: person.birth.describe('生年月日の原文'), d: person.death.describe('没年月日の原文'),
     bp: person.birth_place.describe('出生地'), dp: person.death_place.describe('死亡地'),
-    h: person.relation_to_head.describe('戸主との続柄'),
+    h: person.relation_to_head.describe(RELATION_TO_PARENTS_DESCRIPTION),
     u: person.unreadable.describe('判読不能の項目'), notes: person.notes,
   })),
   relations: z.array(z.object({

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { factsToDraft, type DraftFacts } from './draftFacts'
+import { RELATION_TO_PARENTS_DESCRIPTION } from './schema'
 
 // 記載のない日付や関係を毎回出力させず、実際にある出来事だけを返す比較用の形式。
 // 短いキーは通信専用。保存時は既存の人物・根拠の形式へ戻す。
@@ -7,8 +8,8 @@ const text = z.string().nullable()
 export const eventDraftSchema = z.object({
   people: z.array(z.object({
     id: z.string(), s: z.string().describe('姓'), n: z.string().describe('名'),
-    sex: z.enum(['male', 'female']).nullable(), head: text.describe('戸主との続柄'),
-    unreadable: z.array(z.enum(['name', 'sex', 'birth_date', 'death_date'])),
+    sex: z.enum(['male', 'female']).nullable(), head: text.describe(RELATION_TO_PARENTS_DESCRIPTION),
+    unreadable: z.array(z.enum(['name', 'sex', 'birth_date', 'death_date', 'birth_place', 'death_place', 'relation_to_family_head'])),
   })),
   events: z.array(z.object({
     k: z.enum(['birth', 'death', 'parent', 'adoption', 'marriage', 'divorce']),
