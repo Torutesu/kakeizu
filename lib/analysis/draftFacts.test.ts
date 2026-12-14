@@ -122,3 +122,19 @@ it('同じ氏名・日付でも判読不能があれば他書類の人物へ自�
    expect(mergeFamilyTreeData(legacy(clear),legacy(uncertain)).data.people).toHaveLength(2)
  }
 })
+
+const couple = (evidence: string, more: DraftFacts['relations'] = []) => factsToDraft(
+  facts([person('a'), person('b')], [{ ...relation('a','b','spouse'), evidence }, ...more]), 'couple')
+it('婚姻日の明記があれば原文と日付を復元し、先にある根拠より明示値を優先する', () => {
+  const evidence = '【婚姻日】大正拾年弐月三日'
+  expect(couple(evidence).families[0].marriage_date).toEqual({original_date:'大正拾年弐月三日',date:'1921-02-03'})
+  expect(couple(evidence,[{...relation('b','a','spouse'),marriage:'大正十年三月一日'}]).families[0].marriage_date.date).toBe('1921-03-01')
+})
+it('両欄で一致した婚姻届出日は夫婦の要確認に残す', () => {
+  const data = couple('昭和弐年五月三日花子ト婚姻届出 / 昭和二年五月三日太郎と婚姻届出')
+  expect(data.families[0].marriage_date.date).toBeNull()
+  expect(data.crossCheckIssues).toContainEqual(expect.objectContaining({personIds:data.families[0].parents,message:expect.stringContaining('昭和弐年五月三日')}))
+})
+it.each(['明治三年一月一日婚姻','昭和十年二月三十日婚姻','昭和二年一月一日入籍後婚姻','昭和三年五月二日婚姻届受理','大正元年八月一日婚姻／大正二年八月一日婚姻','昭和十年一月一日婚姻取消'])('別の出来事・矛盾・換算できない日を補わない %s', evidence => {
+  expect(couple(evidence).families[0].marriage_date.date).toBeNull()
+})

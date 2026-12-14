@@ -2,6 +2,7 @@ import readingRules from './readingRules.generated.json'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { canonicalJson } from '@/utils/mergeTreeChanges'
+import { marriageEvidence } from './marriageEvidence'
 import { parseWareki } from '@/utils/wareki'
 import type { FamilyTreeData, FamilyData } from '@/utils/familyDataProcessor'
 
@@ -91,14 +92,14 @@ export function factsToDraft(facts: DraftFacts, scope: string, deduplicateRepeat
   const crossCheckIssues: NonNullable<FamilyTreeData['crossCheckIssues']> = []
   for (const p of people) for (const note of p.extraction_notes) crossCheckIssues.push({ code:'draft_pending',severity:'warning',personIds:[p.id],message:note })
   const parents = new Map<string,{ child:string; parents:Set<string>; type:'blood'|'adoption' }>()
-  const spouses: Array<{ parents:string[]; marriage:string|null; divorce:string|null }> = []
+  const spouses: Array<{ parents:string[]; marriage:string|null; divorce:string|null; evidence:string }> = []
   for (const r of facts.relations) {
     const from=refs.get(r.from),to=refs.get(r.to)
     if (r.uncertain || !r.evidence.trim() || !from || !to || from===to) {
       crossCheckIssues.push({code:'draft_relation_pending',severity:'warning',personIds:[from,to].filter((id):id is string=>!!id),message:`関係を保留しました。原本を確認してください。${r.evidence}`})
       continue
     }
-    if(r.kind==='spouse') { spouses.push({parents:[from,to].sort(),marriage:r.marriage,divorce:r.divorce});continue }
+    if(r.kind==='spouse') { spouses.push({parents:[from,to].sort(),marriage:r.marriage,divorce:r.divorce,evidence:r.evidence});continue }
     const type=r.kind==='adoption'?'adoption':'blood',key=`${to}:${type}`
     const group=parents.get(key)??{child:to,parents:new Set<string>(),type};group.parents.add(from);parents.set(key,group)
   }
@@ -119,6 +120,21 @@ export function factsToDraft(facts: DraftFacts, scope: string, deduplicateRepeat
       if(error) crossCheckIssues.push({code:'draft_pending',severity:'warning',personIds:pair.parents,message:`婚姻・離婚日の原文は日付として成立しません。原本を確認してください。${error}`})
       if(family[field].original_date && family[field].original_date!==value) crossCheckIssues.push({code:'source_date_conflict',severity:'warning',personIds:pair.parents,message:`日付の記載が食い違っています: ${family[field].original_date} / ${value}。原本を確認してください。`})
       else family[field]=date(value)
+    }
+  }
+  // 先に全ての明示値を処理し、後から現れる配偶者欄を上書きしない。
+  for (const family of families) {
+    if (family.relation_type !== 'blood' || family.parents.length !== 2 || family.marriage_date.original_date) continue
+    const records = spouses.filter(pair => pair.parents.every((id, i) => id === family.parents[i]))
+    if (!records.length) continue
+    const found = records.map(pair => marriageEvidence(pair.evidence))
+    const first = found[0]
+    if (!first || found.some(item => !item || date(item.original).date !== date(first.original).date)) continue
+    if (found.some(item => item?.filing)) {
+      crossCheckIssues.push({code:'draft_pending',severity:'warning',personIds:family.parents,
+        message:`婚姻届出日の記載があります（${first.original}）。婚姻日は未確定です。原本で確認してください。`})
+    } else {
+      family.marriage_date = date(first.original)
     }
   }
   return { people, families, crossCheckIssues,
