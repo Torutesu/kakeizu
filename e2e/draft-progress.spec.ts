@@ -32,5 +32,8 @@ test('固定モデルの選択肢を限定し、再課金を取り消したら�
   await page.locator('[data-analysis-choice="force"]').click()
   await page.locator('[data-confirm-cancel]').click()
   await expect(page.locator('[data-confirm-cancel]')).toHaveCount(0)
+  // 確認を閉じた後も画面全体に操作ロックが残る不具合を検出する。
+  await page.locator('[data-reanalyze-menu]').click({ timeout: 3500 })
+  await expect(page.locator('[data-analysis-choice="resume"]')).toBeVisible()
   expect(requests).toBe(0)
 })
