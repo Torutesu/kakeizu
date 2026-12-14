@@ -23,4 +23,11 @@ describe('機微情報を除いたエラー分類', () => {
     abort.name = 'AbortError'
     expect(analysisErrorCategory(abort)).toBe('TIMEOUT')
   })
+  it('JSONの解析失敗の位置の数字を、利用上限や混雑と取り違えない', () => {
+    const position = new Error('Unexpected token in JSON at position 1429 (line 1 column 15030)')
+    expect(analysisErrorCategory(position)).toBe('PROVIDER_ERROR')
+    expect(analysisErrorCategory(new Error('東京都千代田区1503番地'))).toBe('PROVIDER_ERROR')
+    expect(analysisErrorCategory({ status: 429 })).toBe('RATE_LIMIT')
+    expect(analysisErrorCategory(new Error('HTTP 503'))).toBe('UNAVAILABLE')
+  })
 })

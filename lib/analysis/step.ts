@@ -96,7 +96,7 @@ async function runSingleAnalysisStep(input: AnalysisInput, previous: FamilyTreeD
       progress: { ...progress, remaining: [...rest, ...recovery], failed, total: progress.total + recovery.length - 1 } }
   }
   const result = await runKosekiAnalysis(input, override, true, segment, progress.factsMode ?? false)
-  if (!result.success && !/TIMEOUT|MAX_TOKENS|PROVIDER_ERROR|UNAVAILABLE|NOT_STOPPED|INVALID_SCHEMA/.test(result.error)) return { data: previous ?? { people: [], families: [] }, progress, error: analysisUserMessage(result.error) }
+  if (!result.success && !/TIMEOUT|MAX_TOKENS|PROVIDER_ERROR|UNAVAILABLE|NOT_STOPPED|INVALID_SCHEMA|INVALID_JSON/.test(result.error)) return { data: previous ?? { people: [], families: [] }, progress, error: analysisUserMessage(result.error) }
   // 長いページを同じ条件で繰り返さず、一度だけ4領域に分割する。
   // ここでは計画だけ保存し、残り40秒程度の関数内で次のAI処理を始めない。
   if (!result.success && progress.factsMode && segment.tile === -1 && /TIMEOUT|MAX_TOKENS/.test(result.error)) {

@@ -122,7 +122,7 @@ async function requestOpenRouter(input: AnalysisInput, model: string, label: str
     if (choice?.finish_reason !== 'stop') {
       throw new Error(choice?.finish_reason === 'length' ? 'MAX_TOKENS' : 'NOT_STOPPED')
     }
-    const received = JSON.parse(choice.message?.content ?? '')
+    const received = parseModelJson(choice.message?.content)
     // 保存形式は変えない。判読不能や根拠も含めて元の構造へ戻してから既存の検査を通す。
     const compactParsed = compactReading ? compactFactsSchema.safeParse(received) : null
     if (compactParsed && !compactParsed.success) throw Error('INVALID_SCHEMA')
@@ -174,11 +174,24 @@ export async function runOpenRouterFieldReview(input: AnalysisInput, field: Revi
     if (!response.ok) throw Error(`HTTP ${response.status}`)
     const raw = await response.json(), choice = raw.choices?.[0]
     if (choice?.finish_reason !== 'stop') throw Error(choice?.finish_reason === 'length' ? 'MAX_TOKENS' : 'NOT_STOPPED')
-    const parsed = fieldReviewResultSchema.safeParse(JSON.parse(choice.message?.content ?? ''))
+    const parsed = fieldReviewResultSchema.safeParse(parseModelJson(choice.message?.content))
     if (!parsed.success) throw Error('INVALID_SCHEMA')
     // 根拠が空なら、モデルの自己評価にかかわらず未確定として扱う。
     return { success: true, result: { ...parsed.data, candidates: parsed.data.candidates.map(c => ({ ...c, uncertain: c.uncertain || !c.quote.trim() || !c.subject.trim() || !c.value?.trim() })) } }
   } catch (error) {
     return { success: false, error: analysisErrorCategory(error) }
+  }
+}
+
+/**
+ * AIの回答本文をJSONとして読む。読めなければ固定の INVALID_JSON を投げる。
+ * JSON.parse の例外は本文の一部（戸籍の内容）や「position 1429」のような位置を含み、
+ * そのまま分類すると機微情報が残るうえ、位置の数字を利用上限（429）と取り違えていた
+ */
+export function parseModelJson(content: string | null | undefined): unknown {
+  try {
+    return JSON.parse(content ?? '')
+  } catch {
+    throw new Error('INVALID_JSON')
   }
 }
