@@ -222,6 +222,24 @@ describe('useFamilyData', () => {
     expect(ids).toEqual(['other', 'p1'])
   })
 
+  it('通信断と端末容量不足が重なっても保持済みとせず、再送で編集を保存する', async () => {
+    const result = await setupHook()
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('容量不足') })
+    try {
+      act(() => { result.current.addPerson({ id: 'p1' }) })
+      await act(async () => { expect(await result.current.saveNow()).toBe('error') })
+      expect(result.current.saveStatus).toBe('error')
+      expect(mockedSave).not.toHaveBeenCalled()
+      online.mockReturnValue(true)
+      await act(async () => { expect(await result.current.saveNow()).toBe('saved') })
+      expect(mockedSave.mock.calls[0][1].people[0].id).toBe('p1')
+    } finally {
+      online.mockRestore()
+      write.mockRestore()
+    }
+  })
+
   it('オフラインでは送らずに端末へ持ち越し、つながったら送る', async () => {
     const onLine = vi.spyOn(navigator, 'onLine', 'get')
     onLine.mockReturnValue(false)
@@ -752,4 +770,18 @@ it('原本照合で日付の指摘を確認済みにでき、Undoで戻せる', 
   expect(result.current.exportFamilyTreeData().crossCheckIssues ?? []).toEqual([])
   act(() => result.current.undo())
   expect(result.current.issues).toContainEqual(issue)
+})
+
+it.each(['{', '{"baselineVersion":1,"delta":{}}'])('破損した端末の変更を消さず、復旧まで保存済み版だけを表示する %s', async raw => {
+  const key = 'kakeizu:offline-draft:project-1:user-1'
+  localStorage.setItem(key, raw)
+  const result = await setupHook()
+  expect(result.current.damagedDraft).toBe(true)
+  expect(result.current.canEdit).toBe(false)
+  act(() => {
+    window.dispatchEvent(new Event('online'))
+    window.dispatchEvent(new Event('pagehide'))
+  })
+  expect(mockedSave).not.toHaveBeenCalled()
+  expect(localStorage.getItem(key)).toBe(raw)
 })

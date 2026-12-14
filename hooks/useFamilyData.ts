@@ -74,6 +74,7 @@ interface UseFamilyDataReturn {
   savedVersion: number
   canEdit: boolean
   /** 端末に持ち越した未保存の変更を復元したか（画面で知らせるために使う） */
+  damagedDraft: boolean
   restoredOfflineDraft: boolean
 
   // 操作
@@ -125,6 +126,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
   const [error, setError] = useState<string | null>(null)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved')
   const [canEdit, setCanEdit] = useState(false)
+  const [damagedDraft, setDamagedDraft] = useState(false)
   const [restoredOfflineDraft, setRestoredOfflineDraft] = useState(false)
   // 持ち越しの保存先を利用者ごとに分ける（共用PCで他人の未保存分を拾わないため）
   const userIdRef = useRef<string | null>(null)
@@ -184,15 +186,19 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
       userIdRef.current = userId
       setVersion(revision.version)
       baselineRef.current = revision.data
-      setCanEdit(editable)
+      pendingSendRef.current = false
 
       // オフライン中に加えた変更が端末に残っていれば、いまのサーバーの内容へ重ね直す。
       // まるごとではなく「何を変えたか」だけを持ち越しているため、
       // その間に他の人が入れた変更は失われない
       let restored = revision.data
       let hasPending = false
-      const draft = userId ? loadOfflineDraft(projectId, userId) : null
-      if (draft && hasDelta(draft.delta)) {
+      const draft = editable && userId ? loadOfflineDraft(projectId, userId) : null
+      // 壊れた差分は端末に残し、復旧前に空の画面や古い版を送信しない。
+      const damaged = draft === 'invalid'
+      setDamagedDraft(damaged)
+      setCanEdit(editable && !damaged)
+      if (draft && !damaged && hasDelta(draft.delta)) {
         restored = applyTreeDelta(revision.data, draft.delta)
         hasPending = true
       }
@@ -215,9 +221,9 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
         },
         'データ読み込み'
       )
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'データの読み込みに失敗しました')
-      console.error('Failed to load family data:', err)
+    } catch {
+      setCanEdit(false)
+      setError('データの読み込みに失敗しました。通信状態を確認してください。')
     } finally {
       setIsLoading(false)
     }
@@ -286,6 +292,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
   // 戻り値は終わったときの状態（保存ボタンが結果を正しく伝えるため）
   const persistOnceRef = useRef<() => Promise<SaveStatus>>(async () => 'saved')
   persistOnceRef.current = async () => {
+    if (isLoading || !canEdit || error) return saveStatusRef.current
     const state = currentStateRef.current
     const local = toFamilyTreeData(
       state.persons,
@@ -303,18 +310,17 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
 
     // 送る前に端末へ持ち越す。送信中にタブを閉じても・通信が切れても変更が残る
     const delta = computeTreeDelta(baselineRef.current, local)
-    if (userId) {
-      saveOfflineDraft(projectId, userId, {
-        baselineVersion: versionRef.current,
-        delta,
-        savedAt: new Date().toISOString(),
-      })
-    }
+    const retained = userId && saveOfflineDraft(projectId, userId, {
+      baselineVersion: versionRef.current,
+      delta,
+      savedAt: new Date().toISOString(),
+    })
 
     // つながっていないと分かっているなら、送らずに持ち越しだけで済ませる
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setSaveStatus('offline')
-      return 'offline'
+      const status = retained ? 'offline' : 'error'
+      setSaveStatus(status)
+      return status
     }
 
     setSaveStatus('saving')
@@ -346,15 +352,14 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
         setRestoredOfflineDraft(false)
         return stillPending ? 'saving' : 'saved'
       }
-      console.error('保存に失敗:', result.message)
       setSaveStatus('error')
       return 'error'
-    } catch (err) {
+    } catch {
       // 通信が切れている場合は異常ではない。持ち越して、つながったら送る
       const offline = typeof navigator !== 'undefined' && navigator.onLine === false
-      if (!offline) console.error('保存に失敗:', err)
-      setSaveStatus(offline ? 'offline' : 'error')
-      return offline ? 'offline' : 'error'
+      const status = offline && retained ? 'offline' : 'error'
+      setSaveStatus(status)
+      return status
     }
   }
 
@@ -432,8 +437,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     const state = currentStateRef.current
     const local = toFamilyTreeData(state.persons, state.families, state.crossCheckIssues, state.registries)
     const hasLocalChanges = !hasNoChanges(baselineRef.current, local)
-    const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false
-    if (hasLocalChanges && !knownOffline) setSaveStatus('saving')
+    if (hasLocalChanges) setSaveStatus('saving')
 
     const timeoutId = setTimeout(() => { persistRef.current() }, AUTOSAVE_DEBOUNCE_MS)
     return () => clearTimeout(timeoutId)
@@ -443,7 +447,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
   // 自動保存は入力が止まってから走るため、その間に閉じると消えていた。
   // 残した分は次に開いたときに復元して送る（オフラインの持ち越しと同じ経路）
   useEffect(() => {
-    if (typeof window === 'undefined') return
+    if (typeof window === 'undefined' || !canEdit || isLoading || error) return
     const stash = () => {
       const userId = userIdRef.current
       if (!userId) return
@@ -463,7 +467,17 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     }
     window.addEventListener('pagehide', stash)
     return () => window.removeEventListener('pagehide', stash)
-  }, [projectId])
+  }, [projectId, canEdit, isLoading, error])
+
+  useEffect(() => {
+    if (saveStatus !== 'error' && saveStatus !== 'saving') return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [saveStatus])
 
   // 明示的な保存（保存ボタン用）。送信中の保存があれば、その後の保存まで終わるのを待つ。
   // 結果を返す（未送信なのに「保存しました」と出さないため）
@@ -781,6 +795,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     saveStatus,
     savedVersion,
     canEdit,
+    damagedDraft,
     restoredOfflineDraft,
     addPerson,
     updatePerson,

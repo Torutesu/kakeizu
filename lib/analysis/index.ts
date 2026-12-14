@@ -1,3 +1,4 @@
+import { hasFixedAnalysisModel } from '@/lib/analysis/modelPolicy'
 import '../server-guard'
 import {
   AnalysisInput,
@@ -121,7 +122,7 @@ export async function runKosekiAnalysis(
   }
 
   // サーバー側で選んだ見本モデルだけを使う。失敗時も通常チェーンへ逃がさない。
-  if (process.env.OPENROUTER_API_KEY || process.env.OPENROUTER_SAMPLE_MODEL || process.env.OPENROUTER_PRODUCTION_MODEL) {
+  if (hasFixedAnalysisModel()) {
     if (sampleOnly) return runOpenRouterSample(input, segment, factsMode)
     // 再解析の指定でも別会社・未確認モデルへ送信させない。
     if (override) return { success: false, error: 'この環境の解析モデルは固定です。再解析では「既定」を選んでください。' }

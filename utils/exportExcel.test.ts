@@ -65,3 +65,15 @@ describe('buildWorkbook', () => {
     expect(rows[0]['婚姻日']).toBe('1905-03-01')
   })
 })
+
+it('原文と人物の出典を要確認のままExcelに残し、子の記載がない関係を実子としない', () => {
+  const { persons, families } = processFamilyData(data)
+  persons[0].source_pages = [{ fileId: 'a', page: 3 }]
+  const book = buildWorkbook(persons, [{ ...families[0], children: [], marriageOriginalDate: '明治某年' }], NOW, [],
+    [{ severity: 'warning', message: '原文照合', code: 'draft_pending', personIds: [persons[0].id] }],
+    [{ id: 'a', fileName: '見本.pdf' }], ['解析未完了 1通'])
+  expect(XLSX.utils.sheet_to_json(book.Sheets['要確認'])).toMatchObject([
+    { 確認内容: '解析未完了 1通' }, { 確認内容: '原文照合', 人物の出典: '見本.pdf（3ページ）' },
+  ])
+  expect(XLSX.utils.sheet_to_json(book.Sheets['家族関係'])).toMatchObject([{ 関係: '子の記載なし', '婚姻日（原文）': '明治某年' }])
+})

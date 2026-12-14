@@ -43,31 +43,40 @@ export function saveOfflineDraft(
   projectId: string,
   userId: string,
   draft: OfflineDraft
-): void {
+): boolean {
   const store = storage()
-  if (!store) return
+  if (!store) return false
   try {
     store.setItem(keyOf(projectId, userId), JSON.stringify(draft))
-  } catch (error) {
-    // 容量超過など。持ち越せないだけで、編集そのものは続けられる
-    console.warn(
-      '未保存の変更を端末に残せませんでした:',
-      error instanceof Error ? error.message : String(error)
-    )
+    return true
+  } catch {
+    // 容量不足などで書けなければ「端末に保持」と案内しない。
+    return false
   }
 }
 
-export function loadOfflineDraft(projectId: string, userId: string): OfflineDraft | null {
+export function loadOfflineDraft(projectId: string, userId: string): OfflineDraft | 'invalid' | null {
   const store = storage()
   if (!store) return null
   try {
     const raw = store.getItem(keyOf(projectId, userId))
-    if (!raw) return null
+    if (raw === null) return null
     const parsed = JSON.parse(raw) as OfflineDraft
-    if (typeof parsed?.baselineVersion !== 'number' || !parsed?.delta) return null
+    const delta = parsed?.delta
+    if (!Number.isInteger(parsed?.baselineVersion) || !delta) return 'invalid'
+    for (const part of [delta.people, delta.families, delta.registries]) {
+      if (!Array.isArray(part?.changed) || !Array.isArray(part.deletedIds) ||
+          !part.changed.every(item => typeof item?.id === 'string' && item.id.length > 0) ||
+          !part.deletedIds.every(id => typeof id === 'string' && id.length > 0)) return 'invalid'
+    }
+    if (!delta.families.changed.every(f => Array.isArray(f.parents) && Array.isArray(f.children)) ||
+        !delta.registries.changed.every(r => Array.isArray(r.member_ids)) ||
+        (delta.crossCheckIssues != null && (!Array.isArray(delta.crossCheckIssues) ||
+          !delta.crossCheckIssues.every(issue => Array.isArray(issue?.personIds))))) return 'invalid'
     return parsed
   } catch {
-    return null
+    // 「変更なし」と混同すると、次の保存で復旧前の下書きを消してしまう。
+    return 'invalid'
   }
 }
 

@@ -145,7 +145,7 @@ export function E2EFixtureClient() {
   if (draftMode) {
     const processed = processFamilyData(draft)
     return <div data-hydrated={isReady ? 'true' : undefined} className="flex h-screen">
-      <aside className="w-80"><KosekiFilesPanel projectId="fixture" files={[{ id:'sample',projectId:'fixture',storagePath:'sample.pdf',fileName:'架空の確認資料.pdf',fileSize:100,mimeType:'application/pdf',analysisStatus:'pending',analysisError:null,analysisModel:null,analyzedAt:null,personCount:null,familyCount:null,createdAt:new Date().toISOString(),documentGroupId:'sample',pageNumber:1 }]} isLoading={false} canEdit isAdmin onRemove={async()=>{}} onRefresh={async()=>{}} onDataExtracted={data=>setDraft(prev=>mergeFamilyTreeData(prev,data).data)} /></aside>
+      <aside className="w-80"><KosekiFilesPanel fixedAnalysisModel projectId="fixture" files={[{ id:'sample',projectId:'fixture',storagePath:'sample.pdf',fileName:'架空の確認資料.pdf',fileSize:100,mimeType:'application/pdf',analysisStatus:'pending',analysisError:null,analysisModel:null,analyzedAt:null,personCount:null,familyCount:null,createdAt:new Date().toISOString(),documentGroupId:'sample',pageNumber:1 }]} isLoading={false} canEdit isAdmin onRemove={async()=>{}} onRefresh={async()=>{}} onDataExtracted={data=>setDraft(prev=>mergeFamilyTreeData(prev,data).data)} /></aside>
       <main className="relative flex-1"><FamilyTree persons={processed.persons} families={processed.families} selectedPerson={selected} onPersonSelect={setSelected}/></main>
     </div>
   }
