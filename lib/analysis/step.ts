@@ -51,7 +51,11 @@ export async function runAnalysisStep(input: AnalysisInput, previous: FamilyTree
     return {
       data, progress: { ...progress, remaining, failed, completed, total },
       continue: !stopped && remaining.length > 0,
-      ...((stopped || !remaining.length) && failed.length ? {
+      // 料金・認証などで止めたときは、その理由（利用者が対処できる案内）をそのまま出す。
+      // 件数だけの文に置き換えると、何をすれば再開できるかが分からなかった
+      ...(stopped && results.find(result => result.error)?.error ? {
+        error: results.find(result => result.error)!.error,
+      } : (stopped || !remaining.length) && failed.length ? {
         error: `${total}読取単位中${failed.length}領域を読み取れませんでした。成功分は保存しました。未完了の部分は再開できます。`,
       } : {}),
       model: results.find(result => result.model)?.model,

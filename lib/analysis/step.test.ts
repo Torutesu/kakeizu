@@ -207,6 +207,8 @@ it.each(['RATE_LIMIT', 'BILLING_ERROR', 'AUTH_ERROR'])('並行中の%sでも成�
  expect(result.progress).toMatchObject({remaining:segments.slice(2),failed:[segments[1]],completed:1})
  expect(result.continue).toBe(false)
  expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
+ // 止めた理由（料金・認証・利用上限）を、件数だけの文に置き換えずに案内する
+ expect(result.error).not.toMatch(/領域を読み取れませんでした/)
 })
 
 it('並行の完了順が逆でも既存人物と両方の出典を保持し、成功領域を再送しない', async () => {
