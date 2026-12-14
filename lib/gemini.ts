@@ -61,11 +61,17 @@ export async function analyzeStoredKoseki(
     signal,
   })
   const wait = (ms: number) => new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(resolve, ms)
-    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })
+    if (signal?.aborted) return reject(signal.reason)
+    const abort = () => { clearTimeout(timer); reject(signal?.reason) }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', abort, { once: true })
   })
   try {
-    let response = await post(options?.force)
+    let force = options?.force
+    let response = await post(force)
     // 解析はサーバーで続く。画面を閉じても戸籍一覧から同じ結果を取得できる。
     let delivered = -1
     const deadline = Date.now() + 6 * 60 * 60_000
@@ -75,9 +81,11 @@ export async function analyzeStoredKoseki(
         if (!Number.isFinite(retry) || retry <= 0 || retry > 600) break
         await wait(retry * 1000)
         // 回数制限で始まらなかった依頼の送り直し。指定どおり（force を含めて）もう一度送る
-        response = await post(options?.force)
+        response = await post(force)
         continue
       }
+      // 一度受理された後の回数制限では、完了済みのページを再課金しない。
+      force = false
       const status = await response.json() as KosekiAnalysisResult
       if (status.data && status.progress && status.progress.completed > delivered) {
         delivered = status.progress.completed
