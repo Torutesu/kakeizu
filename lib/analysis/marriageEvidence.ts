@@ -5,10 +5,17 @@ import { parseWareki } from '@/utils/wareki'
 const number = '[元〇零一二三四五六七八九十壱壹弐貳弍参參肆伍陸漆柒捌玖拾廿卅０-９0-9]{1,5}'
 const fullDate = '(?:明治|大正|昭和|平成|令和)' + number + '年' + number + '月' + number + '日'
 
-export function marriageEvidence(evidence: string) {
+export function marriageEvidence(evidence: string, spouses: { surname: string; given_name: string }[] = []) {
   const text = evidence.replace(/[\s　]/g, '')
   if (!text.includes('婚姻') || /離婚|再婚|取消|無効|訂正|抹消|不詳|不明|出生|死亡|入籍|転籍|養子|[?？□]/.test(text)) return null
-  const entries = text.split(/[／/。；;]/).filter(Boolean)
+  // 届出の引用に夫・妻欄が併記されることがある。関係の両端に実在する氏名だけを除き、
+  // 日付や訂正を含む別の文を読み飛ばさない。婚姻日の自動補完にはこの緩和を使わない。
+  const names = new Set(spouses.filter(p => p.given_name.trim()).flatMap(p => [p.given_name, p.surname + p.given_name])
+    .map(name => name.replace(/\s/g, '')))
+  const entries = evidence.split(/[／/。；;]/).map(entry => entry.trim()).filter(Boolean).filter(entry => {
+    const label = entry.match(/^[夫妻](?:\s+|[:：])(.+)$/)
+    return !label || !/婚姻[届屆]/.test(text) || /[年月日届屆婚姻]/.test(label[1]) || !names.has(label[1].replace(/\s/g, ''))
+  }).map(entry => entry.replace(/\s/g, ''))
   const dates = new Set<string>()
   let original = '', filing = false
   for (const entry of entries) {

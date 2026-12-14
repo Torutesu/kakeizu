@@ -138,3 +138,14 @@ it('両欄で一致した婚姻届出日は夫婦の要確認に残す', () => {
 it.each(['明治三年一月一日婚姻','昭和十年二月三十日婚姻','昭和二年一月一日入籍後婚姻','昭和三年五月二日婚姻届受理','大正元年八月一日婚姻／大正二年八月一日婚姻','昭和十年一月一日婚姻取消'])('別の出来事・矛盾・換算できない日を補わない %s', evidence => {
   expect(couple(evidence).families[0].marriage_date.date).toBeNull()
 })
+
+it('夫・妻の氏名欄が続く届出は関係の当事者と一致する場合だけ要確認に残す', () => {
+  const evidence = '昭和十年三月二日bと婚姻届出'
+  const result = couple(evidence + ' / 夫 a / 妻：確認b')
+  expect(result.crossCheckIssues).toContainEqual(expect.objectContaining({message:expect.stringContaining('婚姻届出日')}))
+  expect(result.families[0].marriage_date.date).toBeNull()
+  for (const other of ['夫 別人', '妻 b 昭和十一年一月一日', '妻 b / 不受理']) {
+    expect(couple(evidence + ' / ' + other).crossCheckIssues).toEqual([])
+  }
+  expect(couple('昭和十年三月二日婚姻 / 夫 a').families[0].marriage_date.date).toBeNull()
+})

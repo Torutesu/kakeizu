@@ -127,7 +127,8 @@ export function factsToDraft(facts: DraftFacts, scope: string, deduplicateRepeat
     if (family.relation_type !== 'blood' || family.parents.length !== 2 || family.marriage_date.original_date) continue
     const records = spouses.filter(pair => pair.parents.every((id, i) => id === family.parents[i]))
     if (!records.length) continue
-    const found = records.map(pair => marriageEvidence(pair.evidence))
+    const names = people.filter(p => family.parents.includes(p.id) && !p.unreadable.includes('name')).map(p => p.name)
+    const found = records.map(pair => marriageEvidence(pair.evidence, names))
     const first = found[0]
     if (!first || found.some(item => !item || date(item.original).date !== date(first.original).date)) continue
     if (found.some(item => item?.filing)) {
