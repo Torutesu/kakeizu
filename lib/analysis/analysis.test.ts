@@ -307,8 +307,18 @@ describe('sanitizeFamilyTreeData', () => {
       ],
     }
     const result = sanitizeFamilyTreeData(data)
-    expect(result.people).toHaveLength(1)
+    // id が同じでも中身の違う別人は、id を付け直して残す（以前は2人目を捨て、人が黙って消えていた）
+    expect(result.people.map(p => [p.id, p.name.surname])).toEqual([['p1', 'a'], ['p1_2', 'c']])
     expect(result.families).toHaveLength(0)
+  })
+
+  it('中身まで同じ重複は1人にまとめる', () => {
+    const person = {
+      id: 'kono_taro_unknown', generation: 1, sex: null, name: { surname: '甲野', given_name: '太郎' },
+      birth: { original_date: null, date: null, place: null }, death: { original_date: null, date: null, place: null },
+    }
+    const result = sanitizeFamilyTreeData({ people: [person, { ...person }], families: [] })
+    expect(result.people).toHaveLength(1)
   })
 })
 
