@@ -72,3 +72,18 @@ it('受信済みの途中結果だけ転送を省き、新しい進捗と最終�
   job.status = 'success'
   expect(await poll('&received=2')).toMatchObject({ success: true, data: job.result })
 })
+
+it.each([{ provider: 'gemini' }, { model: 'other' }])('固定環境では指定 %o を保存済み結果の取得・更新より先に拒否する', async override => {
+  vi.stubEnv('OPENROUTER_PRODUCTION_MODEL', 'fixed')
+  try {
+    const response = await POST(new NextRequest('http://localhost/api/analyze-koseki', {
+      method: 'POST', body: JSON.stringify({ projectId: 'p', fileId: 'f', ...override, force: true }),
+    }))
+    expect(response.status).toBe(400)
+    expect(rpc).not.toHaveBeenCalled()
+    expect(mocks.rate).not.toHaveBeenCalled()
+    expect(mocks.after).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})

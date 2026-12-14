@@ -1,3 +1,4 @@
+import { hasFixedAnalysisModel } from '@/lib/analysis/modelPolicy'
 import { canonicalJson } from '@/utils/mergeTreeChanges'
 import { createHash } from 'node:crypto'
 import { after, NextRequest, NextResponse } from 'next/server'
@@ -55,6 +56,11 @@ async function handle(request: NextRequest, readOnly: boolean) {
         { success: false, error: '案件IDとファイルIDが必要です' },
         { status: 400 }
       )
+    }
+
+    // 実行できない指定で保存済み結果を置き換えない。
+    if (hasFixedAnalysisModel() && (body.provider !== undefined || body.model !== undefined)) {
+      return NextResponse.json({ success: false, error: '解析モデルは固定です。画面を更新し、既定の設定で取り込んでください。' }, { status: 400 })
     }
 
     // 任意: プロバイダ・モデルの明示指定（モデル比較・再解析用）

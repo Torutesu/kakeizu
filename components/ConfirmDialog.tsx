@@ -49,10 +49,10 @@ export function ConfirmDialog({
           )}
         </DialogHeader>
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={onCancel}>
+          <Button data-confirm-cancel variant="outline" onClick={onCancel} autoFocus={destructive}>
             {cancelLabel}
           </Button>
-          <Button variant={destructive ? 'destructive' : 'default'} onClick={onConfirm} autoFocus>
+          <Button variant={destructive ? 'destructive' : 'default'} onClick={onConfirm} autoFocus={!destructive}>
             {confirmLabel}
           </Button>
         </div>

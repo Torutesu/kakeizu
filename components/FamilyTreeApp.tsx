@@ -49,6 +49,8 @@ import { ShortcutHelpDialog } from "./ShortcutHelpDialog"
 import { IssuesPanel } from "./IssuesPanel"
 import { RegistriesPanel } from "./RegistriesPanel"
 import { JsonImportDialog } from "./JsonImportDialog"
+import { ConfirmDialog } from "./ConfirmDialog"
+import { exportWarnings, reviewDate } from "../utils/exportReview"
 import { PdfExportDialog } from "./PdfExportDialog"
 import { PdfExportOptions } from "../utils/pdfLayout"
 import { measureTreePdf, buildTreeSvg } from "../utils/exportPdf"
@@ -80,10 +82,11 @@ function isTextInputTarget(target: EventTarget | null): boolean {
 }
 
 interface FamilyTreeAppProps {
+  fixedAnalysisModel?: boolean
   projectId: string
 }
 
-export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
+export default function FamilyTreeApp({ projectId, fixedAnalysisModel }: FamilyTreeAppProps) {
   // データ管理フック
   const {
     persons,
@@ -94,6 +97,7 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
     isLoading,
     error,
     saveStatus,
+    damagedDraft,
     savedVersion,
     canEdit,
     addPerson,
@@ -150,6 +154,7 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
   const {
     files: kosekiFiles,
     isLoading: isLoadingKosekiFiles,
+    error: kosekiFilesError,
     refresh: refreshKosekiFiles,
     remove: removeKosekiFile,
   } = useKosekiFiles(projectId, project?.orgId ?? '')
@@ -160,7 +165,7 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
   useEffect(() => {
     if (saveStatus === 'error' && !saveErrorNotifiedRef.current) {
       saveErrorNotifiedRef.current = true
-      toast.error('保存に失敗しました。通信の状態をご確認のうえ、もう一度編集してください。')
+      toast.error('保存に失敗しました。画面を閉じずに通信と端末の空き容量を確認し、再保存してください。')
     }
     if (saveStatus !== 'error') {
       saveErrorNotifiedRef.current = false
@@ -436,10 +441,15 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
 
   // Excel書き出し（人物一覧・家族関係の2シート）
   // 生成ライブラリはサイズが大きいため、実行時に動的読み込みする
+  const [pendingExport, setPendingExport] = useState<'pdf' | 'excel' | null>(null)
+  const warnings = exportWarnings(kosekiFiles, isLoadingKosekiFiles, Boolean(kosekiFilesError), saveStatus === 'saved', issues)
+  if (damagedDraft) warnings.push('端末の未送信の変更を含みません。')
+  const pdfTitle = (warnings.length ? '【下書き】' : '') + (project?.name || '家系図')
+  const outputName = exportBaseName() + (warnings.length ? '_下書き' : '')
   const handleExportExcel = async () => {
     try {
       const { exportExcelFile } = await import("../utils/exportExcel")
-      exportExcelFile(persons, families, exportBaseName(), registries)
+      exportExcelFile(persons, families, outputName, registries, issues, kosekiFiles, warnings)
       toast.success('Excelファイルを書き出しました')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Excel書き出しに失敗しました')
@@ -447,12 +457,20 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
   }
 
   // PDF書き出し。用紙と収め方はダイアログで選ぶ（大きい家系図は1枚だと読めなくなるため）
-  const handleExportPdf = () => setIsPdfDialogOpen(true)
+  const startExport = (format: 'pdf' | 'excel') => {
+    setPendingExport(null)
+    if (format === 'pdf') setIsPdfDialogOpen(true)
+    else void handleExportExcel()
+  }
+  const requestExport = (format: 'pdf' | 'excel') => {
+    if (warnings.length) setPendingExport(format)
+    else startExport(format)
+  }
 
   const runPdfExport = async (options: PdfExportOptions) => {
     try {
       const { exportTreePdf } = await import("../utils/exportPdf")
-      await exportTreePdf(persons, families, project?.name || '家系図', exportBaseName(), options)
+      await exportTreePdf(persons, families, pdfTitle, outputName, options)
       toast.success('PDFファイルを書き出しました')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'PDF書き出しに失敗しました')
@@ -463,14 +481,14 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
   // 配置計算を伴うため、ダイアログを開いている間だけ求める（編集のたびに走らせない）
   const pdfContentSize = useMemo(
     () => isPdfDialogOpen
-      ? measureTreePdf(persons, families, project?.name || '家系図')
+      ? measureTreePdf(persons, families, pdfTitle)
       : { width: 1, height: 1, trailingPadding: 0 },
-    [isPdfDialogOpen, persons, families, project?.name]
+    [isPdfDialogOpen, persons, families, pdfTitle]
   )
 
   const pdfPreviewSvg = useMemo(
-    () => isPdfDialogOpen ? buildTreeSvg(persons, families, project?.name || '家系図').svg : undefined,
-    [isPdfDialogOpen, persons, families, project?.name]
+    () => isPdfDialogOpen ? buildTreeSvg(persons, families, pdfTitle).svg : undefined,
+    [isPdfDialogOpen, persons, families, pdfTitle]
   )
 
   const [pendingImport, setPendingImport] = useState<FamilyTreeData | null>(null)
@@ -535,6 +553,9 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
 
   return (
     <div className="workspace-shell h-dvh min-h-0 flex flex-col bg-muted">
+      {damagedDraft && <p data-damaged-draft role="alert" className="bg-amber-100 px-4 py-2 text-sm">
+        端末の未送信の変更を復元できないため、保存済みの版を閲覧しています。端末のデータを消さず管理者にご相談ください。
+      </p>}
       {/* ヘッダー */}
       {/* data-* は実機確認（docs/QA_CHECKLIST.md）を自動で流すための目印。
           表示は文言で行うが、文言はいつ変わってもよいものなので、
@@ -583,9 +604,9 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
               </span>
             )}
             {saveStatus === 'error' && (
-              <Button variant="outline" size="sm" onClick={refreshData}>
+              <Button variant="outline" size="sm" onClick={handleManualSave}>
                 <RefreshCw className="w-4 h-4 mr-1" />
-                再読み込み
+                再保存
               </Button>
             )}
             {saveStatus === 'offline' && (
@@ -617,16 +638,16 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
             {/* PDFダイアログへ移る際にメニューの操作ロックを残さない */}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
+                <Button data-export-menu variant="outline" size="sm">
                   <Upload className="w-4 h-4 mr-2" />
                   書き出し
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={handleExportPdf}>
+                <DropdownMenuItem data-export="pdf" onClick={() => requestExport('pdf')}>
                   PDF（家系図を印刷用に）
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={handleExportExcel}>
+                <DropdownMenuItem data-export="excel" onClick={() => requestExport('excel')}>
                   Excel（人物・家族の一覧表）
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={handleExportJson}>
@@ -743,6 +764,8 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
           </div>
 
           <KosekiFilesPanel
+            fixedAnalysisModel={fixedAnalysisModel}
+            loadError={kosekiFilesError}
             projectId={projectId}
             files={kosekiFiles}
             isLoading={isLoadingKosekiFiles}
@@ -901,13 +924,13 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
                       <div>
                         <label className="text-sm font-medium text-muted-foreground">生年月日</label>
                         <div className="mt-1 p-2 bg-muted border border-border rounded text-sm">
-                          {selectedPerson.unreadable?.includes('birth_date') ? '読み取り失敗' : selectedPerson.birth?.date || '記載なし'}
+                          {reviewDate(selectedPerson.birth, selectedPerson.unreadable?.includes('birth_date'))}
                         </div>
                       </div>
                       <div>
                         <label className="text-sm font-medium text-muted-foreground">没年月日</label>
                         <div className="mt-1 p-2 bg-muted border border-border rounded text-sm">
-                          {selectedPerson.unreadable?.includes('death_date') ? '読み取り失敗' : selectedPerson.death?.date || '記載なし'}
+                          {reviewDate(selectedPerson.death, selectedPerson.unreadable?.includes('death_date'))}
                         </div>
                       </div>
                     </div>
@@ -1116,6 +1139,15 @@ export default function FamilyTreeApp({ projectId }: FamilyTreeAppProps) {
         canEdit={canEdit}
       />
 
+      {pendingExport && <ConfirmDialog
+        isOpen
+        title="下書きとして書き出しますか？"
+        description={[...warnings, '書き出す内容に誤りや抜けがある可能性があります。提出前に原本と照合してください。'].join('\n')}
+        confirmLabel="下書きを書き出す"
+        cancelLabel="確認に戻る"
+        onConfirm={() => startExport(pendingExport)}
+        onCancel={() => setPendingExport(null)}
+      />}
       <PdfExportDialog
         open={isPdfDialogOpen}
         onOpenChange={setIsPdfDialogOpen}

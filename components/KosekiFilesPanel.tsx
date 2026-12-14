@@ -36,6 +36,8 @@ const REANALYZE_CHOICES: Array<{ label: string; options?: AnalyzeOptions }> = [
 
 interface KosekiFilesPanelProps {
   projectId: string
+  fixedAnalysisModel?: boolean
+  loadError?: string | null
   files: KosekiFile[]
   isLoading: boolean
   canEdit: boolean
@@ -57,6 +59,8 @@ function formatSize(bytes: number): string {
  */
 export function KosekiFilesPanel({
   projectId,
+  fixedAnalysisModel,
+  loadError,
   files,
   isLoading,
   canEdit,
@@ -87,6 +91,12 @@ export function KosekiFilesPanel({
   }
 
   const handleReanalyze = async (file: KosekiFile, options?: AnalyzeOptions) => {
+    if ((options?.force || options?.provider) && !await confirm({
+      title: '新しく解析しますか？',
+      description: '再度料金が発生します。保存済みの解析結果が置き換わり、失敗時にも以前の結果を再利用できなくなる場合があります。通常は「続きから取り込む」を選んでください。',
+      confirmLabel: '新しく解析する',
+      destructive: true,
+    })) return
     setBusyFileId(file.id)
     setPageProgress(null)
     try {
@@ -153,6 +163,13 @@ export function KosekiFilesPanel({
       setBusyFileId(null)
     }
   }
+
+  if (loadError) return (
+    <div className="p-5 border-b border-border" role="alert" data-files-error>
+      <p className="mb-2 text-sm">戸籍一覧を取得できません。重複登録を防ぐため、一覧を再取得してください。</p>
+      <Button size="sm" variant="outline" onClick={onRefresh}>一覧を再取得</Button>
+    </div>
+  )
 
   return (
     <div className="p-5 border-b border-border">
@@ -267,10 +284,11 @@ export function KosekiFilesPanel({
                         size="sm"
                         variant="ghost"
                         className="h-7 px-2"
+                        data-reanalyze-menu
                         title={
                           isGrouped
-                            ? `${groupFiles.length}枚をまとめて再解析する（モデルを選択）`
-                            : '再解析して家系図に取り込む（モデルを選択）'
+                            ? `${groupFiles.length}枚の取り込み・再解析`
+                            : '取り込み・再解析'
                         }
                         disabled={busyFileId !== null}
                       >
@@ -284,9 +302,10 @@ export function KosekiFilesPanel({
                     <DropdownMenuContent align="end">
                       <DropdownMenuLabel className="text-xs">取り込み・再解析</DropdownMenuLabel>
                       <DropdownMenuSeparator />
-                      {REANALYZE_CHOICES.map(choice => (
+                      {REANALYZE_CHOICES.filter(choice => !fixedAnalysisModel || !choice.options?.provider).map(choice => (
                         <DropdownMenuItem
                           key={choice.label}
+                          data-analysis-choice={choice.options?.provider ?? (choice.options?.force ? 'force' : 'resume')}
                           onClick={() => handleReanalyze(file, choice.options)}
                         >
                           {choice.label}

@@ -18,3 +18,19 @@ test('後続ページが未完了でも人物カードを表示し、失敗後�
   await expect(page.locator('[data-batch-progress]')).toHaveAttribute('data-failed','1')
   await expect(page.locator('[data-person-card]')).toHaveCount(1)
 })
+
+test('固定モデルの選択肢を限定し、再課金を取り消したら送信しない', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/analyze-koseki**', route => {
+    requests++
+    return route.abort()
+  })
+  await page.goto('/e2e-fixture?draft=1')
+  await page.locator('[data-reanalyze-menu]').click()
+  await expect(page.locator('[data-analysis-choice]')).toHaveCount(2)
+  await expect(page.locator('[data-analysis-choice="resume"]')).toBeVisible()
+  await page.locator('[data-analysis-choice="force"]').click()
+  await page.locator('[data-confirm-cancel]').click()
+  await expect(page.locator('[data-confirm-cancel]')).toHaveCount(0)
+  expect(requests).toBe(0)
+})

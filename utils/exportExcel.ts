@@ -1,3 +1,5 @@
+import type { ConsistencyIssue } from './consistency'
+import type { KosekiFile } from '../lib/db/kosekiFiles'
 import * as XLSX from 'xlsx'
 import {
   ProcessedPerson,
@@ -30,7 +32,10 @@ export function buildWorkbook(
   persons: ProcessedPerson[],
   families: FamilyGroup[],
   now: Date = new Date(),
-  registries: RegistryData[] = []
+  registries: RegistryData[] = [],
+  issues: ConsistencyIssue[] = [],
+  files: Pick<KosekiFile, 'id' | 'fileName'>[] = [],
+  warnings: string[] = []
 ): XLSX.WorkBook {
   // 人物 → その人が記載されている戸籍の本籍
   const domicilesByPersonId = new Map<string, string[]>()
@@ -77,9 +82,11 @@ export function buildWorkbook(
   const familyRows = families.map(family => ({
     '親': family.parents.map(p => personName(p.id)).join('、'),
     '子': family.children.map(c => personName(c.id)).join('、'),
-    '関係': family.relationType === 'adoption' ? '養子縁組' : '実子',
+    '関係': !family.children.length ? '子の記載なし' : family.relationType === 'adoption' ? '養子縁組' : '実子',
     '婚姻日': family.marriageDate ?? '',
     '離婚日': family.divorceDate ?? '',
+    '婚姻日（原文）': family.marriageOriginalDate ?? '',
+    '離婚日（原文）': family.divorceOriginalDate ?? '',
   }))
 
   const workbook = XLSX.utils.book_new()
@@ -110,6 +117,26 @@ export function buildWorkbook(
     XLSX.utils.book_append_sheet(workbook, registrySheet, '戸籍')
   }
 
+  if (issues.length || warnings.length) {
+    const fileNames = new Map(files.map(file => [file.id, file.fileName]))
+    const byId = new Map(persons.map(person => [person.id, person]))
+    const rows = issues.map(issue => {
+      const people = issue.personIds.map(id => byId.get(id))
+      const sources = people.flatMap(person => (person?.source_pages ?? []).map(({ fileId, page }) =>
+        (fileNames.get(fileId) ?? '原本不明') + '（' + page + 'ページ）'))
+      return {
+        '区分': issue.severity === 'error' ? 'エラー' : '注意',
+        '人物': people.map(person => person?.displayName).filter(Boolean).join('、'),
+        '確認内容': issue.message,
+        '人物の出典': [...new Set(sources)].join(' / '),
+      }
+    })
+    if (warnings.length) rows.unshift({ '区分': '下書き', '人物': '', '確認内容': warnings.join(' / '), '人物の出典': '' })
+    const sheet = XLSX.utils.json_to_sheet(rows)
+    sheet['!cols'] = [12, 24, 78, 48].map(wch => ({ wch }))
+    XLSX.utils.book_append_sheet(workbook, sheet, '要確認')
+  }
+
   return workbook
 }
 
@@ -118,8 +145,11 @@ export function exportExcelFile(
   persons: ProcessedPerson[],
   families: FamilyGroup[],
   baseName: string,
-  registries: RegistryData[] = []
+  registries: RegistryData[] = [],
+  issues: ConsistencyIssue[] = [],
+  files: Pick<KosekiFile, 'id' | 'fileName'>[] = [],
+  warnings: string[] = []
 ): void {
-  const workbook = buildWorkbook(persons, families, new Date(), registries)
+  const workbook = buildWorkbook(persons, families, new Date(), registries, issues, files, warnings)
   XLSX.writeFile(workbook, `${baseName}.xlsx`)
 }
