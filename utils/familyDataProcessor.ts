@@ -197,17 +197,20 @@ export function processFamilyData(data: FamilyTreeData): {
     }
   })
 
-  // 家族関係を処理
+  // 家族関係を処理（id から人物を引く表を使う。家族ごとに全員を探すと家族数×人数になる）
+  // 同じ id が重なっていた場合は、従来（find）と同じく先の人を使う
+  const processedById = new Map<string, ProcessedPerson>()
+  for (const person of processedPersons) if (!processedById.has(person.id)) processedById.set(person.id, person)
   const processedFamilies: FamilyGroup[] = []
   
   if (data.families && Array.isArray(data.families)) {
     data.families.forEach(family => {
       const parents = family.parents
-        .map(parentId => processedPersons.find(p => p.id === parentId))
+        .map(parentId => processedById.get(parentId))
         .filter((p): p is ProcessedPerson => p !== undefined)
       
       const children = family.children
-        .map(childId => processedPersons.find(p => p.id === childId))
+        .map(childId => processedById.get(childId))
         .filter((p): p is ProcessedPerson => p !== undefined)
 
       if (parents.length > 0) {
