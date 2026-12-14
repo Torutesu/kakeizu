@@ -278,7 +278,8 @@ export function KosekiFilesPanel({
                 </Button>
                 {/* 再解析は束ごとに1回でよいため、先頭の1枚にだけ出す */}
                 {canEdit && canOpen && (!isGrouped || isFirstOfGroup) && (
-                  <DropdownMenu>
+                  // ロックを確認ダイアログだけに任せ、取消後の操作不能を防ぐ。
+                  <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
                       <Button
                         size="sm"
