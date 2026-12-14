@@ -141,6 +141,8 @@ it.each(['明治三年一月一日婚姻','昭和十年二月三十日婚姻','�
 
 it('夫・妻の氏名欄が続く届出は関係の当事者と一致する場合だけ要確認に残す', () => {
   const evidence = '昭和十年三月二日bと婚姻届出'
+  expect(couple('夫 妻 / ' + evidence).crossCheckIssues).toContainEqual(expect.objectContaining({message:expect.stringContaining('婚姻届出日')}))
+  expect(couple('夫 妻 / 昭和十年三月二日婚姻').families[0].marriage_date.date).toBeNull()
   const result = couple(evidence + ' / 夫 a / 妻：確認b')
   expect(result.crossCheckIssues).toContainEqual(expect.objectContaining({message:expect.stringContaining('婚姻届出日')}))
   expect(result.families[0].marriage_date.date).toBeNull()

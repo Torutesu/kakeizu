@@ -13,6 +13,8 @@ export function marriageEvidence(evidence: string, spouses: { surname: string; g
   const names = new Set(spouses.filter(p => p.given_name.trim()).flatMap(p => [p.given_name, p.surname + p.given_name])
     .map(name => name.replace(/\s/g, '')))
   const entries = evidence.split(/[／/。；;]/).map(entry => entry.trim()).filter(Boolean).filter(entry => {
+    // 氏名がなく「夫 妻」の見出しだけを引用する回答もある。届出の確認候補に限る。
+    if (/婚姻[届屆]/.test(text) && /^(?:夫\s+妻|妻\s+夫)$/.test(entry)) return false
     const label = entry.match(/^[夫妻](?:\s+|[:：])(.+)$/)
     return !label || !/婚姻[届屆]/.test(text) || /[年月日届屆婚姻]/.test(label[1]) || !names.has(label[1].replace(/\s/g, ''))
   }).map(entry => entry.replace(/\s/g, ''))
