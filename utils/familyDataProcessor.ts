@@ -213,7 +213,8 @@ export function processFamilyData(data: FamilyTreeData): {
         .map(childId => processedById.get(childId))
         .filter((p): p is ProcessedPerson => p !== undefined)
 
-      if (parents.length > 0) {
+      // 「親は未特定」と、存在しない親への参照が壊れた場合を区別する。
+      if (parents.length > 0 || (family.parents.length === 0 && children.length > 0)) {
         processedFamilies.push({
           id: family.id,
           parents,

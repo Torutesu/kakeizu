@@ -102,7 +102,7 @@ export function buildWorkbook(
   const familyRows = families.map(family => ({
     '親': family.parents.map(p => personName(p.id)).join('、'),
     '子': family.children.map(c => personName(c.id)).join('、'),
-    '関係': !family.children.length ? '子の記載なし' : family.relationType === 'adoption' ? '養子縁組' : '実子',
+    '関係': !family.parents.length ? '親未特定' : !family.children.length ? '子の記載なし' : family.relationType === 'adoption' ? '養子縁組' : '実子',
     '婚姻日': family.marriageDate ?? '',
     '離婚日': family.divorceDate ?? '',
     '婚姻日（原文）': family.marriageOriginalDate ?? '',
@@ -119,7 +119,7 @@ export function buildWorkbook(
   XLSX.utils.book_append_sheet(workbook, peopleSheet, '人物一覧')
 
   const familySheet = XLSX.utils.json_to_sheet(familyRows)
-  familySheet['!cols'] = [{ wch: 24 }, { wch: 40 }, { wch: 10 }, { wch: 12 }, { wch: 12 }]
+  familySheet['!cols'] = [24, 40, 16, 12, 12, 24, 24].map(wch => ({ wch }))
   XLSX.utils.book_append_sheet(workbook, familySheet, '家族関係')
 
   // 戸籍シート。戸籍を追跡する起点になるため、本籍・筆頭者・記載人物を一覧にする

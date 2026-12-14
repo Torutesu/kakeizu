@@ -222,3 +222,15 @@ describe('marriageLabels（家系図に添える婚姻日・離婚日）', () =>
     expect(marriageLabels({ marriageDate: undefined, marriageOriginalDate: null })).toEqual([])
   })
 })
+
+it('親未特定の家族は保存で消さず、別の家族と分けたまま要確認にする', async () => {
+  const { mergeFamilyTreeData } = await import('./mergeFamilyData')
+  const date = { date: null, original_date: null }
+  const data: FamilyTreeData = {
+    people: ['a','b'].map(id => makePerson({ id, name: { given_name: id, surname: '' } })),
+    families: ['a','b'].map(id => ({ id, parents: [], children: [id], relation_type: 'blood', marriage_date: date, divorce_date: date })),
+  }
+  const { persons, families, issues } = processFamilyData(mergeFamilyTreeData({ people: [], families: [] }, data).data)
+  expect(issues.filter(i => i.code === 'missing_parents')).toHaveLength(2)
+  expect(toFamilyTreeData(persons, families).families.map(f => f.children)).toEqual([['a'], ['b']])
+})

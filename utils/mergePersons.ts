@@ -149,6 +149,7 @@ function union(a: string[] | undefined, b: string[] | undefined): string[] | und
 
 /** 親の集合と関係種別が同じ家族は同一ユニットとみなす */
 function familyKey(family: FamilyGroup): string {
+  if (!family.parents.length) return 'unknown:' + family.id
   return `${family.parents.map(p => p.id).sort().join(',')}|${family.relationType}`
 }
 

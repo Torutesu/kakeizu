@@ -618,7 +618,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
       const parents = family.parents.filter(p => p.id !== id)
       const children = family.children.filter(c => c.id !== id)
       // 親が残らない、または親1人だけで子もいない「家族」は、関係を表せないので消す
-      if (parents.length === 0) return []
+      if (parents.length === 0) return !wasParent && children.length ? [{ ...family, children }] : []
       if (parents.length === 1 && children.length === 0) return []
 
       // 夫婦の片方を消したら、婚姻・離婚の日付は残った1人の家族には当てはまらない

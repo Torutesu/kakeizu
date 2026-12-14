@@ -179,6 +179,8 @@ function fillPerson(existing: PersonData, incoming: PersonData): PersonData {
 
 /** 親の集合（順不同）と関係種別が同じ家族は同一ユニットとみなすためのキー */
 function familyKey(family: FamilyData): string {
+  // 親が未特定の家族を、全員が同じ親のきょうだいとしてまとめない。
+  if (!family.parents.length) return canonicalJson([family.relation_type, [...family.children].sort()])
   const parents = [...family.parents].sort().join(',')
   return `${parents}|${family.relation_type}`
 }
@@ -314,7 +316,7 @@ export function mergeFamilyTreeData(
       parents: [...new Set(incomingFamily.parents.map(id => idMap.get(id) ?? id))],
       children: [...new Set(incomingFamily.children.map(id => idMap.get(id) ?? id))],
     }
-    if (remapped.parents.length === 0) return
+    if (!remapped.parents.length && !remapped.children.length) return
 
     // AIの家族IDは書類ごとの連番になり得る。同じIDでも親が違えば別家族。
     const target = familyByKey.get(familyKey(remapped))
