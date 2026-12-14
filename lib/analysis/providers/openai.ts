@@ -4,6 +4,7 @@ import { zodTextFormat } from 'openai/helpers/zod'
 import { KOSEKI_SYSTEM_INSTRUCTION, KOSEKI_TASK_PROMPT } from '../../koseki-prompt'
 import { kosekiResultSchema } from '../schema'
 import { AnalysisInput, AnalysisProvider, ProviderResult } from '../types'
+import { PROVIDER_MAX_RETRIES, PROVIDER_TIMEOUT_MS } from '../providerLimits'
 
 /**
  * OpenAI GPT プロバイダ。
@@ -19,7 +20,7 @@ export const openaiProvider: AnalysisProvider = {
       throw new Error('OPENAI_API_KEY が設定されていません')
     }
 
-    const client = new OpenAI({ apiKey })
+    const client = new OpenAI({ apiKey, timeout: PROVIDER_TIMEOUT_MS, maxRetries: PROVIDER_MAX_RETRIES })
 
     // 複数枚はページ順に並べる（1通の戸籍として読ませる）
     const mediaParts = input.parts.map((part, index) =>

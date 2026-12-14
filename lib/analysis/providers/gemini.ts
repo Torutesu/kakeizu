@@ -3,6 +3,7 @@ import { GoogleGenAI, ThinkingLevel } from '@google/genai'
 import { KOSEKI_SYSTEM_INSTRUCTION, KOSEKI_TASK_PROMPT, KOSEKI_RESPONSE_SCHEMA } from '../../koseki-prompt'
 import { AnalysisInput, AnalysisProvider, ProviderResult } from '../types'
 import { resolveGeminiThinkingLevel } from '../thinking'
+import { PROVIDER_MAX_RETRIES, PROVIDER_TIMEOUT_MS } from '../providerLimits'
 
 /**
  * Google Gemini プロバイダ。
@@ -20,7 +21,11 @@ export const geminiProvider: AnalysisProvider = {
     const thinking = resolveGeminiThinkingLevel(model, process.env)
     if (thinking.warning) console.warn(`戸籍解析: ${thinking.warning}`)
 
-    const ai = new GoogleGenAI({ apiKey })
+    // 再試行の回数は「最初の1回を含む回数」。1 で送り直さない
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { timeout: PROVIDER_TIMEOUT_MS, retryOptions: { attempts: PROVIDER_MAX_RETRIES + 1 } },
+    })
     const response = await ai.models.generateContent({
       model,
       contents: [
