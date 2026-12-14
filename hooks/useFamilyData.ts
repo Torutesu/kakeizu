@@ -374,6 +374,11 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
   const saveAgainRef = useRef(false)
   // 送信中に届いた他の人の保存（いちばん新しい版だけ）と、それを取り込む処理
   const savingRef = useRef(false)
+  // 送り残しの続きを送る予約。画面を離れたら取り消す（離れた後に保存・端末への書き戻しを走らせない）
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
+  }, [])
   const pendingRemoteRef = useRef<{ data: FamilyTreeData; version: number } | null>(null)
   const receiveRemoteRef = useRef<(remote: { data: FamilyTreeData; version: number }) => void>(() => {})
   const persistRef = useRef<() => Promise<SaveStatus>>(async () => 'saved')
@@ -408,7 +413,8 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
       // ここで何もしないと、次の編集が来るまで送られず「保存中」のまま止まる
       if (saveAgainRef.current || status === 'saving') {
         saveAgainRef.current = false
-        setTimeout(() => { void persistRef.current() }, AUTOSAVE_DEBOUNCE_MS)
+        if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
+        retryTimerRef.current = setTimeout(() => { void persistRef.current() }, AUTOSAVE_DEBOUNCE_MS)
       }
       return status
     })()
