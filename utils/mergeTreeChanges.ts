@@ -119,6 +119,15 @@ export interface TreeDelta {
   people: { changed: PersonData[]; deletedIds: string[] }
   families: { changed: FamilyData[]; deletedIds: string[] }
   registries: { changed: RegistryData[]; deletedIds: string[] }
+  /**
+   * 照合の指摘（「原本と照合してください」など）の増減。1件ずつ（中身の一致で）重ねる。
+   * removed は消した指摘の canonicalJson
+   */
+  issues?: { added: ConsistencyIssue[]; removed: string[] }
+  /**
+   * 旧形式（指摘の一覧まるごと）。この形の持ち越し（端末に残った下書き）を読むためだけに残す。
+   * 一覧まるごとだと、同時に保存した相手の指摘の追加・確認が丸ごと消えていた
+   */
   crossCheckIssues?: ConsistencyIssue[] | null
 }
 
@@ -128,15 +137,17 @@ export function computeTreeDelta(baseline: FamilyTreeData, local: FamilyTreeData
   const families = diff<FamilyData>(baseline.families ?? [], local.families ?? [])
   const registries = diff<RegistryData>(baseline.registries ?? [], local.registries ?? [])
 
-  const issuesChanged =
-    canonicalJson(local.crossCheckIssues ?? null) !==
-    canonicalJson(baseline.crossCheckIssues ?? null)
+  // 指摘は id を持たないため、中身の一致で増減を取る
+  const baselineIssueKeys = new Set((baseline.crossCheckIssues ?? []).map(canonicalJson))
+  const localIssueKeys = new Set((local.crossCheckIssues ?? []).map(canonicalJson))
+  const added = (local.crossCheckIssues ?? []).filter(issue => !baselineIssueKeys.has(canonicalJson(issue)))
+  const removed = [...baselineIssueKeys].filter(key => !localIssueKeys.has(key))
 
   return {
     people: { changed: people.changed, deletedIds: [...people.deletedIds] },
     families: { changed: families.changed, deletedIds: [...families.deletedIds] },
     registries: { changed: registries.changed, deletedIds: [...registries.deletedIds] },
-    ...(issuesChanged ? { crossCheckIssues: local.crossCheckIssues ?? null } : {}),
+    ...(added.length > 0 || removed.length > 0 ? { issues: { added, removed } } : {}),
   }
 }
 
@@ -158,9 +169,17 @@ export function applyTreeDelta(remote: FamilyTreeData, delta: TreeDelta): Family
   )
   if (mergedRegistries.length > 0) merged.registries = mergedRegistries
 
-  const issues =
-    delta.crossCheckIssues !== undefined ? delta.crossCheckIssues : remote.crossCheckIssues
-  if (issues && issues.length > 0) merged.crossCheckIssues = issues
+  let issues = remote.crossCheckIssues ?? []
+  if (delta.issues) {
+    // 相手の一覧に、自分の増減だけを重ねる（相手が足した指摘・確認済みにした指摘を消さない）
+    const removed = new Set(delta.issues.removed)
+    issues = issues.filter(issue => !removed.has(canonicalJson(issue)))
+    const present = new Set(issues.map(canonicalJson))
+    issues = [...issues, ...delta.issues.added.filter(issue => !present.has(canonicalJson(issue)))]
+  } else if (delta.crossCheckIssues !== undefined) {
+    issues = delta.crossCheckIssues ?? []
+  }
+  if (issues.length > 0) merged.crossCheckIssues = issues
 
   return merged
 }
@@ -174,6 +193,7 @@ export function hasDelta(delta: TreeDelta): boolean {
     delta.families.deletedIds.length > 0 ||
     delta.registries.changed.length > 0 ||
     delta.registries.deletedIds.length > 0 ||
+    delta.issues !== undefined ||
     delta.crossCheckIssues !== undefined
   )
 }
