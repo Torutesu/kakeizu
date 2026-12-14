@@ -77,3 +77,15 @@ it('原文と人物の出典を要確認のままExcelに残し、子の記載�
   ])
   expect(XLSX.utils.sheet_to_json(book.Sheets['家族関係'])).toMatchObject([{ 関係: '子の記載なし', '婚姻日（原文）': '明治某年' }])
 })
+
+describe('人物一覧の列の幅', () => {
+  it('すべての列に、その列名どおりの幅が付く（列を足しても1列ずつずれない）', () => {
+    const { persons, families } = processFamilyData(data)
+    const sheet = buildWorkbook(persons, families, NOW).Sheets['人物一覧']
+    const headers = (XLSX.utils.sheet_to_json(sheet, { header: 1 })[0] as string[])
+    const widths = (sheet['!cols'] ?? []).map(col => col.wch)
+    expect(widths).toHaveLength(headers.length)
+    expect(widths[headers.indexOf('氏名（原文）')]).toBe(16)
+    expect(widths[headers.indexOf('本籍')]).toBe(32)
+  })
+})

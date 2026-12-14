@@ -229,7 +229,9 @@ export const KOSEKI_RESPONSE_SCHEMA: Schema = {
             nullable: true,
           },
         },
-        required: ['id', 'generation', 'sex', 'name', 'birth', 'death', 'relation_to_family_head'],
+        // 共通スキーマ（lib/analysis/schema.ts）の検査はすべての項目を必須にしている。ここで省略を許すと、
+        // 名前の原文（name_original）などを省いた正しい回答が丸ごと捨てられ、次のモデルへ再課金で送り直していた
+        required: ['id', 'generation', 'sex', 'name', 'name_original', 'unreadable', 'birth', 'death', 'relation_to_family_head'],
       },
     },
     families: {

@@ -307,8 +307,18 @@ describe('sanitizeFamilyTreeData', () => {
       ],
     }
     const result = sanitizeFamilyTreeData(data)
-    expect(result.people).toHaveLength(1)
+    // id が同じでも中身の違う別人は、id を付け直して残す（以前は2人目を捨て、人が黙って消えていた）
+    expect(result.people.map(p => [p.id, p.name.surname])).toEqual([['p1', 'a'], ['p1_2', 'c']])
     expect(result.families).toHaveLength(0)
+  })
+
+  it('中身まで同じ重複は1人にまとめる', () => {
+    const person = {
+      id: 'kono_taro_unknown', generation: 1, sex: null, name: { surname: '甲野', given_name: '太郎' },
+      birth: { original_date: null, date: null, place: null }, death: { original_date: null, date: null, place: null },
+    }
+    const result = sanitizeFamilyTreeData({ people: [person, { ...person }], families: [] })
+    expect(result.people).toHaveLength(1)
   })
 })
 
@@ -450,5 +460,20 @@ describe('子のいない夫婦の婚姻日を落とさない', () => {
   it('子のいない夫婦も family にすること、婚姻日をどちらの身分事項からも読むことを指示している', () => {
     expect(KOSEKI_SYSTEM_INSTRUCTION).toContain('子のいない夫婦も、婚姻の記載があれば family を作る')
     expect(KOSEKI_SYSTEM_INSTRUCTION).toContain('婚姻日・離婚日は、夫婦どちらの身分事項に書かれていても読み取り')
+  })
+})
+
+describe('Gemini 用スキーマの必須項目が、共通スキーマの検査と一致する', () => {
+  // 食い違うと、Gemini が省いてよい項目を省いた正しい回答を、共通スキーマの検査が丸ごと捨てる
+  type Shape = { properties?: Record<string, Shape>; items?: Shape; required?: string[] }
+  const gemini = KOSEKI_RESPONSE_SCHEMA as unknown as Shape
+  const requiredOf = (shape: Shape | undefined) => [...(shape?.required ?? [])].sort()
+  const zodKeys = (shape: { shape: Record<string, unknown> }) => Object.keys(shape.shape).sort()
+
+  it('人物', () => {
+    expect(requiredOf(gemini.properties?.people?.items)).toEqual(zodKeys(kosekiResultSchema.shape.people.element))
+  })
+  it('家族', () => {
+    expect(requiredOf(gemini.properties?.families?.items)).toEqual(zodKeys(kosekiResultSchema.shape.families.element))
   })
 })

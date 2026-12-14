@@ -1,6 +1,8 @@
 import { FamilyTreeData } from '../utils/familyDataProcessor'
 
 export interface KosekiAnalysisResult {
+  /** 画面を離れて止めた（結果を取り込まない・知らせない） */
+  aborted?: boolean
   progress?: { completed: number; total: number }
   pending?: boolean
   continue?: boolean
@@ -45,14 +47,25 @@ export async function analyzeStoredKoseki(
   projectId: string,
   fileId: string,
   options?: AnalyzeOptions,
-  onPartial?: (data: FamilyTreeData, progress?: { completed: number; total: number }) => void
+  onPartial?: (data: FamilyTreeData, progress?: { completed: number; total: number }) => void,
+  /** 画面を離れたら止める。止めた後は途中結果も渡さない（取り込み先がもう無いため） */
+  signal?: AbortSignal
 ): Promise<KosekiAnalysisResult> {
+  // 解析の開始・続きの依頼は、ここでだけ組み立てる。
+  // 以前は3か所で別々に組み立てており、回数制限の待ちの後の再送だけ force を落としていた
+  // （有料の再解析を選んだのに、待ちの後は保存済みの古い結果が返り「取り込みました」と出た）
+  const post = (force: boolean | undefined) => fetch('/api/analyze-koseki', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, fileId, ...options, force }),
+    signal,
+  })
+  const wait = (ms: number) => new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })
+  })
   try {
-    let response = await fetch('/api/analyze-koseki', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ projectId, fileId, ...options }),
-    })
+    let response = await post(options?.force)
     // 解析はサーバーで続く。画面を閉じても戸籍一覧から同じ結果を取得できる。
     let delivered = -1
     const deadline = Date.now() + 6 * 60 * 60_000
@@ -60,8 +73,9 @@ export async function analyzeStoredKoseki(
       if (response.status === 429) {
         const retry = Number(response.headers.get('Retry-After'))
         if (!Number.isFinite(retry) || retry <= 0 || retry > 600) break
-        await new Promise(resolve => setTimeout(resolve, retry * 1000))
-        response = await fetch('/api/analyze-koseki', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId, fileId, ...options, force: false }) })
+        await wait(retry * 1000)
+        // 回数制限で始まらなかった依頼の送り直し。指定どおり（force を含めて）もう一度送る
+        response = await post(options?.force)
         continue
       }
       const status = await response.json() as KosekiAnalysisResult
@@ -70,11 +84,12 @@ export async function analyzeStoredKoseki(
         onPartial?.(stampSourceFiles(status.data, status.fileIds ?? [fileId]), status.progress)
       }
       if (status.continue) {
-        response = await fetch('/api/analyze-koseki', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId, fileId, ...options, force: false }) })
+        // 続きの依頼。保存済みの途中結果を引き継ぐため、ここで再解析（force）はしない
+        response = await post(false)
         continue
       }
-      await new Promise(resolve => setTimeout(resolve, 3000))
-      response = await fetch(`/api/analyze-koseki?${new URLSearchParams({ projectId, fileId, ...(delivered >= 0 ? { received: String(delivered) } : {}), ...(options?.provider ? { provider: options.provider } : {}), ...(options?.model ? { model: options.model } : {}) })}`, { cache: 'no-store' })
+      await wait(3000)
+      response = await fetch(`/api/analyze-koseki?${new URLSearchParams({ projectId, fileId, ...(delivered >= 0 ? { received: String(delivered) } : {}), ...(options?.provider ? { provider: options.provider } : {}), ...(options?.model ? { model: options.model } : {}) })}`, { cache: 'no-store', signal })
     }
     if (response.status === 202) return { success: false, error: '解析中です。後ほど戸籍一覧から再開してください。' }
     // 解析は数分かかることがあり、その間にログインの期限が切れうる。
@@ -94,6 +109,7 @@ export async function analyzeStoredKoseki(
     }
     return result
   } catch {
+    if (signal?.aborted) return { success: false, aborted: true, error: '画面を離れたため取り込みを中断しました。解析は続いています。戸籍一覧から再開できます。' }
     return {
       success: false,
       error: '通信が中断されました。解析は継続している場合があります。戸籍一覧から再開してください。',

@@ -1,5 +1,13 @@
 import { z } from 'zod'
 
+/**
+ * 続柄（relation_to_family_head）の定義。G-92 で「父母との続柄」に揃えた。
+ * 読み取りの形式（全体・下書き・短縮）ごとに別の文で書くと食い違い、同じ書類でも
+ * 「長女」と「妻」に割れるため、すべての形式でこの1つを使う
+ */
+export const RELATION_TO_PARENTS_DESCRIPTION =
+  '父母との続柄の表記をそのまま（例: "長男", "二女", "養子"）。全部事項証明の【続柄】欄、旧い様式では父母欄に並ぶ続柄。夫・妻・筆頭者・戸主といった立場は入れない。記載が無ければ null。'
+
 // 戸籍解析の出力スキーマ（Zod版）。
 // Anthropic（zodOutputFormat）とOpenAI（zodTextFormat）の構造化出力に共通で使う。
 // Gemini用の型付きスキーマは lib/koseki-prompt.ts の KOSEKI_RESPONSE_SCHEMA を使用する。
@@ -63,7 +71,7 @@ export const kosekiPersonSchema = z.object({
   relation_to_family_head: z
     .string()
     .nullable()
-    .describe('父母との続柄の表記をそのまま（例: "長男", "二女", "養子"）。全部事項証明の【続柄】欄、旧い様式では父母欄に並ぶ続柄。夫・妻・筆頭者・戸主といった立場は入れない。記載が無ければ null。'),
+    .describe(RELATION_TO_PARENTS_DESCRIPTION),
 })
 
 export const kosekiFamilySchema = z.object({

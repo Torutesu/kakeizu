@@ -5,6 +5,7 @@ import { canonicalJson } from '@/utils/mergeTreeChanges'
 import { marriageEvidence } from './marriageEvidence'
 import { parseWareki } from '@/utils/wareki'
 import type { FamilyTreeData, FamilyData } from '@/utils/familyDataProcessor'
+import { RELATION_TO_PARENTS_DESCRIPTION } from './schema'
 
 // 完成した家系図をAIに求めない。読めた記載を小さな構造で返し、変換・組立てはコードで行う。
 export const DRAFT_SYSTEM = readingRules.active.system
@@ -13,8 +14,11 @@ const nullableText = z.string().nullable()
 export const draftFactsSchema = z.object({
   people: z.array(z.object({
     ref: z.string(), surname: z.string(), given_name: z.string(), sex: z.enum(['male','female']).nullable(),
-    birth: nullableText, death: nullableText, birth_place: nullableText, death_place: nullableText, relation_to_head: nullableText,
-    unreadable: z.array(z.enum(['name','sex','birth_date','death_date'])),
+    birth: nullableText, death: nullableText, birth_place: nullableText, death_place: nullableText,
+    relation_to_head: nullableText.describe(RELATION_TO_PARENTS_DESCRIPTION),
+    // 指示は「記載がない」と「読めない」を分けるよう求めている。出生地・死亡地・続柄も読めないと
+    // 示せないと、記載が無い（null）か推測で埋めるしかなかった
+    unreadable: z.array(z.enum(['name','sex','birth_date','death_date','birth_place','death_place','relation_to_family_head'])),
     notes: z.array(z.string()).describe('判読や人物特定に迷った点。記載がないだけなら含めない。'),
   })),
   relations: z.array(z.object({
@@ -53,8 +57,10 @@ export function factsToDraft(facts: DraftFacts, scope: string, deduplicateRepeat
     const birth = date(p.birth), death = date(p.death)
     if (p.unreadable.includes('birth_date')) birth.date = null
     if (p.unreadable.includes('death_date')) death.date = null
+    const unreadablePart = (field: 'birth_place' | 'death_place' | 'relation_to_family_head', value: string | null) =>
+      p.unreadable.includes(field) ? null : value
     return { id, generation: null, sex: p.unreadable.includes('sex') ? null : p.sex, name: { surname: p.surname, given_name: p.given_name },
-      birth: { ...birth, place: p.birth_place }, death: { ...death, place: p.death_place }, unreadable: p.unreadable, relation_to_family_head: p.relation_to_head,
+      birth: { ...birth, place: unreadablePart('birth_place', p.birth_place) }, death: { ...death, place: unreadablePart('death_place', p.death_place) }, unreadable: p.unreadable, relation_to_family_head: unreadablePart('relation_to_family_head', p.relation_to_head),
       extraction_mode: 'facts' as const, extraction_notes: [...p.notes, ...dateNotes, ...(!p.surname.trim() || !p.given_name.trim() ? ['氏名の一部をこのページだけでは確定できません。姓や名前を原本で確認してください。'] : []), ...(duplicate.has(p.ref) ? ['人物の参照が重複しています。原本で関係を確認してください。'] : [])],
       extracted_evidence: facts.relations.filter(r=>r.from===p.ref || r.to===p.ref).map(r=>r.evidence).filter(Boolean),
     }

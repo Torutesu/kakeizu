@@ -51,7 +51,11 @@ export async function runAnalysisStep(input: AnalysisInput, previous: FamilyTree
     return {
       data, progress: { ...progress, remaining, failed, completed, total },
       continue: !stopped && remaining.length > 0,
-      ...((stopped || !remaining.length) && failed.length ? {
+      // 料金・認証などで止めたときは、その理由（利用者が対処できる案内）をそのまま出す。
+      // 件数だけの文に置き換えると、何をすれば再開できるかが分からなかった
+      ...(stopped && results.find(result => result.error)?.error ? {
+        error: results.find(result => result.error)!.error,
+      } : (stopped || !remaining.length) && failed.length ? {
         error: `${total}読取単位中${failed.length}領域を読み取れませんでした。成功分は保存しました。未完了の部分は再開できます。`,
       } : {}),
       model: results.find(result => result.model)?.model,
@@ -96,7 +100,7 @@ async function runSingleAnalysisStep(input: AnalysisInput, previous: FamilyTreeD
       progress: { ...progress, remaining: [...rest, ...recovery], failed, total: progress.total + recovery.length - 1 } }
   }
   const result = await runKosekiAnalysis(input, override, true, segment, progress.factsMode ?? false)
-  if (!result.success && !/TIMEOUT|MAX_TOKENS|PROVIDER_ERROR|UNAVAILABLE|NOT_STOPPED|INVALID_SCHEMA/.test(result.error)) return { data: previous ?? { people: [], families: [] }, progress, error: analysisUserMessage(result.error) }
+  if (!result.success && !/TIMEOUT|MAX_TOKENS|PROVIDER_ERROR|UNAVAILABLE|NOT_STOPPED|INVALID_SCHEMA|INVALID_JSON/.test(result.error)) return { data: previous ?? { people: [], families: [] }, progress, error: analysisUserMessage(result.error) }
   // 長いページを同じ条件で繰り返さず、一度だけ4領域に分割する。
   // ここでは計画だけ保存し、残り40秒程度の関数内で次のAI処理を始めない。
   if (!result.success && progress.factsMode && segment.tile === -1 && /TIMEOUT|MAX_TOKENS/.test(result.error)) {

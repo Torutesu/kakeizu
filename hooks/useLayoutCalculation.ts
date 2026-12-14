@@ -134,6 +134,14 @@ export function useLayoutCalculation(
     })
   }, [persons, families, dragOverride, getGenerationY])
 
+  // id から人物を引く表。家族ごとに全員を探すと（家族数×人数）、大きな家系図で線の計算が重くなる
+  // 同じ id が重なっていた場合は、従来（find）と同じく先の人を使う
+  const layoutById = useMemo(() => {
+    const byId = new Map<string, ProcessedPerson>()
+    for (const person of layoutPersons) if (!byId.has(person.id)) byId.set(person.id, person)
+    return byId
+  }, [layoutPersons])
+
   // 結婚関係線の計算（離婚済みの夫婦は破線で表示する）
   const marriageLines = useMemo(() => {
     const lines: MarriageLine[] = []
@@ -141,8 +149,8 @@ export function useLayoutCalculation(
     families.forEach(family => {
       if (family.parents.length === 2) {
         const [parent1, parent2] = family.parents
-        const person1 = layoutPersons.find(p => p.id === parent1.id)
-        const person2 = layoutPersons.find(p => p.id === parent2.id)
+        const person1 = layoutById.get(parent1.id)
+        const person2 = layoutById.get(parent2.id)
 
         if (person1 && person2) {
           // 左右を判定し、カードの内側の端から端へ引く（中心同士だとカードに隠れる）
@@ -162,7 +170,7 @@ export function useLayoutCalculation(
     })
 
     return lines
-  }, [layoutPersons, families])
+  }, [layoutById, families])
 
   // 親から子への接続を計算する。
   // 夫婦の場合は結婚線の中点から、単親の場合はカードの下端から下ろす。
@@ -174,12 +182,12 @@ export function useLayoutCalculation(
       if (family.parents.length === 0 || family.children.length === 0) return
 
       const parents = family.parents
-        .map(p => layoutPersons.find(lp => lp.id === p.id))
+        .map(p => layoutById.get(p.id))
         .filter((p): p is ProcessedPerson => p !== undefined)
       if (parents.length === 0) return
 
       const children = family.children
-        .map(c => layoutPersons.find(p => p.id === c.id))
+        .map(c => layoutById.get(c.id))
         .filter((c): c is ProcessedPerson => c !== undefined)
         .sort((a, b) => a.x - b.x)
       if (children.length === 0) return
@@ -203,7 +211,7 @@ export function useLayoutCalculation(
     })
 
     return connections
-  }, [layoutPersons, families])
+  }, [layoutById, families])
 
   // 境界の計算
   const getBounds = useCallback(() => {

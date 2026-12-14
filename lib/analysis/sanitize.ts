@@ -1,4 +1,5 @@
 import { FamilyTreeData, RegistryData } from '../../utils/familyDataProcessor'
+import { canonicalJson } from '../../utils/mergeTreeChanges'
 
 /**
  * どのプロバイダの構造化出力も、各フィールドの型・enum は保証するが、
@@ -17,23 +18,39 @@ export function sanitizeFamilyTreeData(data: FamilyTreeData): FamilyTreeData {
     duplicatePerson: 0,
     unknownFamilyMember: 0,
     emptyFamily: 0,
+    renamedDuplicateId: 0,
     emptyRegistryId: 0,
     duplicateRegistry: 0,
     unknownRegistryMember: 0,
   }
 
+  // id は「姓_名_生年」から作られるため、同じ氏名で生年の分からない別人（同名の親子、
+  // 幼くして亡くなった子に同じ名を付け直した場合など）が同じ id になる。以前は2人目を
+  // 捨てており、家系図から人が黙って消えていた。中身まで同じ重複だけを捨て、
+  // 別人は id を付け直して残す（家族の参照は元の id の人に付いたまま。関係は人が確かめる）
   const seenIds = new Set<string>()
-  const people = data.people.filter(person => {
+  const seenContent = new Map<string, string>()
+  const people = data.people.flatMap(person => {
     if (typeof person.id !== 'string' || person.id.trim() === '') {
       removed.emptyPersonId++
-      return false
+      return []
     }
     if (seenIds.has(person.id)) {
-      removed.duplicatePerson++
-      return false
+      if (seenContent.get(person.id) === canonicalJson(person)) {
+        removed.duplicatePerson++
+        return []
+      }
+      let suffix = 2
+      while (seenIds.has(`${person.id}_${suffix}`)) suffix++
+      const renamed = { ...person, id: `${person.id}_${suffix}` }
+      seenIds.add(renamed.id)
+      seenContent.set(renamed.id, canonicalJson(renamed))
+      removed.renamedDuplicateId++
+      return [renamed]
     }
     seenIds.add(person.id)
-    return true
+    seenContent.set(person.id, canonicalJson(person))
+    return [person]
   })
 
   const knownPerson = (id: string) => {
@@ -82,7 +99,8 @@ export function sanitizeFamilyTreeData(data: FamilyTreeData): FamilyTreeData {
 
   const details = ([
     ['idが空の人物', removed.emptyPersonId],
-    ['idが重複した人物', removed.duplicatePerson],
+    ['idが重複した人物（同じ内容）', removed.duplicatePerson],
+    ['idが重複した別の人物（id を付け直して残した）', removed.renamedDuplicateId],
     ['家族の未知の人物参照', removed.unknownFamilyMember],
     ['親が0人になった家族', removed.emptyFamily],
     ['idが空の戸籍', removed.emptyRegistryId],

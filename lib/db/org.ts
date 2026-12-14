@@ -70,4 +70,7 @@ export async function signOut(): Promise<void> {
   // 未送信の変更を端末に残したままにしない（戸籍の個人情報を必要のない間置かない）
   clearAllOfflineDrafts()
   await supabase.auth.signOut()
+  // ログアウトを待つ間に自動保存が走ると、送る前に変更を端末へ書き戻す（送信はセッションが無く失敗し、
+  // 戸籍の差分が残る）。ログアウトが済んでからもう一度消す
+  clearAllOfflineDrafts()
 }

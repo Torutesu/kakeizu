@@ -4,6 +4,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { KOSEKI_SYSTEM_INSTRUCTION, KOSEKI_TASK_PROMPT } from '../../koseki-prompt'
 import { kosekiResultSchema } from '../schema'
 import { AnalysisInput, AnalysisProvider, ProviderResult } from '../types'
+import { PROVIDER_MAX_RETRIES, PROVIDER_TIMEOUT_MS } from '../providerLimits'
 
 const IMAGE_MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 type ImageMediaType = (typeof IMAGE_MEDIA_TYPES)[number]
@@ -25,7 +26,9 @@ export const anthropicProvider: AnalysisProvider = {
       throw new Error('ANTHROPIC_API_KEY が設定されていません')
     }
 
-    const client = new Anthropic({ apiKey })
+    // timeout を明示しないと、SDK が大きな max_tokens を見て送信前に例外を投げ（ストリーミング必須）、
+    // Claude への切り替えと2モデル照合が一度も動いていなかった
+    const client = new Anthropic({ apiKey, timeout: PROVIDER_TIMEOUT_MS, maxRetries: PROVIDER_MAX_RETRIES })
 
     // PDFはdocumentブロック、画像はimageブロックとして渡す。
     // 複数枚はページ順に並べる（1通の戸籍として読ませる）
@@ -51,7 +54,8 @@ export const anthropicProvider: AnalysisProvider = {
 
     const response = await client.messages.parse({
       model,
-      // 大きな戸籍では出力が長くなるため余裕を持たせる（TS SDKは大きなmax_tokensに応じてタイムアウトを自動延長する）
+      // 大きな戸籍では出力が長くなるため余裕を持たせる。SDKは大きな max_tokens を見ると、
+      // timeout を明示していない限り送信前に例外を投げる（上の client の timeout を参照）
       max_tokens: 64000,
       // システムプロンプトは全ページで完全に同一なので、キャッシュの区切りを置く。
       // レンダリング順は tools → system → messages なので、systemだけを対象にすれば
