@@ -781,14 +781,18 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     const remaining = (state.crossCheckIssues ?? []).filter(value => canonicalJson(value) !== key)
     const data = toFamilyTreeData(state.persons, state.families, remaining, state.registries)
     const processed = processFamilyData(data)
-    pushState({ ...state, persons: processed.persons, families: processed.families, issues: processed.issues,
-      crossCheckIssues: remaining }, '原本を照合して指摘を確認済みにした')
+    const next = { ...state, persons: processed.persons, families: processed.families, issues: processed.issues,
+      crossCheckIssues: remaining }
+    pushState(next, '原本を照合して指摘を確認済みにした')
+    // ほかの編集の操作と同じく、描画を待たずに最新へ
+    currentStateRef.current = next
   }, [canEdit, pushState])
 
   // 現在のデータを可搬性のあるFamilyTreeData形式で取得（書き出し用）
+  // 依存に registries が無く、戸籍だけが変わった後（相手の保存など）は古い戸籍を書き出していた
   const exportFamilyTreeData = useCallback((): FamilyTreeData => {
     return toFamilyTreeData(persons, families, crossCheckIssues, registries)
-  }, [persons, families, crossCheckIssues])
+  }, [persons, families, crossCheckIssues, registries])
 
   // 人物検索
   const getPersonById = useCallback((id: string) => {

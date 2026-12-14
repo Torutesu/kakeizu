@@ -26,6 +26,26 @@ const REGISTRY_TYPE_LABELS: Record<string, string> = {
 }
 
 /** ワークブックを組み立てる（純関数: テスト用にファイル保存と分離） */
+// 人物一覧の列の幅（文字数）。列名で引く
+const PEOPLE_COLUMN_WIDTHS: Record<string, number> = {
+  '氏名': 16,
+  '氏名（原文）': 16,
+  '姓': 10,
+  '名': 10,
+  '性別': 6,
+  '世代': 5,
+  '続柄（戸籍上）': 14,
+  '生年月日': 12,
+  '生年月日（原文）': 20,
+  '出生地': 24,
+  '没年月日': 12,
+  '没年月日（原文）': 20,
+  '没地': 24,
+  '享年': 8,
+  '本籍': 32,
+  '読み取り失敗': 20,
+}
+
 export function buildWorkbook(
   persons: ProcessedPerson[],
   families: FamilyGroup[],
@@ -85,11 +105,10 @@ export function buildWorkbook(
   const workbook = XLSX.utils.book_new()
 
   const peopleSheet = XLSX.utils.json_to_sheet(peopleRows)
-  peopleSheet['!cols'] = [
-    { wch: 16 }, { wch: 10 }, { wch: 10 }, { wch: 6 }, { wch: 5 }, { wch: 14 },
-    { wch: 12 }, { wch: 20 }, { wch: 24 }, { wch: 12 }, { wch: 20 }, { wch: 24 }, { wch: 14 },
-    { wch: 32 },
-  ]
+  // 列の幅は列名で決める。並び順で書くと、列を足したときに幅が1列ずつずれる
+  // （「氏名（原文）」を足した後、16列に対して14列分の幅がずれたまま当たっていた）
+  const peopleHeaders = Object.keys(peopleRows[0] ?? PEOPLE_COLUMN_WIDTHS)
+  peopleSheet['!cols'] = peopleHeaders.map(header => ({ wch: PEOPLE_COLUMN_WIDTHS[header] ?? 12 }))
   XLSX.utils.book_append_sheet(workbook, peopleSheet, '人物一覧')
 
   const familySheet = XLSX.utils.json_to_sheet(familyRows)

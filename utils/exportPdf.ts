@@ -223,11 +223,13 @@ export function buildTreeSvg(
   })
 
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+    // 書体は全体に指定する。以前は人物・線の部分だけに付けており、見出し（案件名）と作成日が
+    // ブラウザ既定の書体で描かれ、見出しの幅の見積もり（estimateTitleWidth）とも合わなかった
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="'Hiragino Sans','Yu Gothic',Meiryo,sans-serif">` +
     `<rect width="${width}" height="${height}" fill="#ffffff"/>` +
     `<text x="${PADDING}" y="${PADDING - 24}" font-size="${TITLE_FONT_SIZE}" font-weight="bold" fill="#172e2b">${escapeXml(projectName)}</text>` +
     `<text x="${PADDING}" y="${PADDING - 4}" font-size="11" fill="#687a75">作成日: ${now.toLocaleDateString('ja-JP')}</text>` +
-    `<g font-family="'Hiragino Sans','Yu Gothic',Meiryo,sans-serif">${parts.join('')}</g>` +
+    `<g>${parts.join('')}</g>` +
     `</svg>`
 
   return { svg, width, height }
