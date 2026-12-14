@@ -155,9 +155,12 @@ async function handle(request: NextRequest, readOnly: boolean) {
 
     const fileIds = groupRows.map(row => row.id as string)
     // キャッシュにも元ファイル全件の読取り権限を要求する（30日経過・担当解除も含む）。
-    for (const id of fileIds) {
-      const { data: allowed, error } = await supabase.rpc('can_modify_koseki_file', { p_file: id })
-      if (error || allowed !== true) return NextResponse.json({ success: false, error: '原本を利用する権限または保管期間を確認してください' }, { status: 403 })
+    // 3秒ごとの進捗の照会でも通るため、1枚ずつ待たずにまとめて問い合わせる（最大20枚）
+    const permissions = await Promise.all(
+      fileIds.map(id => supabase.rpc('can_modify_koseki_file', { p_file: id }))
+    )
+    if (permissions.some(({ data: allowed, error }) => error || allowed !== true)) {
+      return NextResponse.json({ success: false, error: '原本を利用する権限または保管期間を確認してください' }, { status: 403 })
     }
     const inputKey = createHash('sha256').update(canonicalJson({ revision: 3, groupRows, override: override ?? null,
       configuration: Object.fromEntries(['OPENROUTER_PRODUCTION_MODEL', 'OPENROUTER_SAMPLE_MODEL', 'GEMINI_MODEL', 'ANALYSIS_PROVIDER', 'ANALYSIS_ENSEMBLE', 'AI_SAMPLE_ONLY', 'AI_NO_TRAINING_CONFIRMED', 'OPENROUTER_SAFETY_RETENTION_ACCEPTED'].map(key => [key, process.env[key] ?? null])),
@@ -218,8 +221,9 @@ async function handle(request: NextRequest, readOnly: boolean) {
     if (!job.claimed) return present(job)
     after(async () => {
       try {
-        const parts: Array<{ base64Data: string; mimeType: string }> = []
-        for (const row of groupRows) {
+        // 束のファイルを並べて取得する（ページ順は保つ）。1枚ずつ待つと、続きの領域を読むたびに
+        // 全ページの取得時間が積み重なり、300秒の中でAIに使える時間が減っていた
+        const parts = await Promise.all(groupRows.map(async row => {
           const mimeType = row.mime_type as string
           if (!isAllowedKosekiMimeType(mimeType)) {
             throw new Error('対応していないファイル形式です')
@@ -240,9 +244,8 @@ async function handle(request: NextRequest, readOnly: boolean) {
             throw new Error('ファイルの内容が形式と一致しません')
           }
 
-          parts.push({ base64Data: fileBuffer.toString('base64'), mimeType })
-        }
-
+          return { base64Data: fileBuffer.toString('base64'), mimeType }
+        }))
 
         const result = await runAnalysisStep({ parts }, job.result, job.progress, fileIds, override, startedAt + 10_000)
         const { data: finished, error } = await supabase.rpc('finish_koseki_analysis', {
