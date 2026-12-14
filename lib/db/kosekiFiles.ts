@@ -211,12 +211,18 @@ export async function deleteKosekiFile(orgId: string, file: KosekiFile): Promise
   const { error: storageError } = await supabase.storage
     .from(BUCKET)
     .remove([file.storagePath])
+  // 実体を消せなかったら行は残す。行を消すと、実体を消す手掛かりが無くなる（上のとおり）
   if (storageError) {
-    console.error('ストレージ上のファイル削除に失敗:', storageError.message)
+    throw new Error(`ファイルの削除に失敗しました: ${storageError.message}`)
   }
 
-  const { error } = await supabase.from('koseki_files').delete().eq('id', file.id)
+  // RLS で拒まれた削除はエラーにならず0件になる。消えたことを確かめないと、
+  // 消せていないのに「削除しました」と出る
+  const { data, error } = await supabase.from('koseki_files').delete().eq('id', file.id).select('id')
   if (error) throw new Error(`ファイルの削除に失敗しました: ${error.message}`)
+  if (!data || data.length === 0) {
+    throw new Error('ファイルの削除に失敗しました（削除する権限がないか、保管期間を過ぎています）')
+  }
 }
 
 /** 閲覧・ダウンロード用の一時URLを発行する（バケットは非公開のため直リンクは不可） */
