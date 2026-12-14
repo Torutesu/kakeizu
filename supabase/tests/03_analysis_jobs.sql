@@ -31,6 +31,11 @@ begin
     perform public.claim_koseki_analysis(f,null,null);
     raise exception 'null入力が通った';
   exception when insufficient_privilege then null; end;
+  -- 送ったファイルの組が実際の束と違えば拒む（別の原本を混ぜた入力で結果を作らせない）
+  begin
+    perform public.claim_koseki_analysis(f,array[f,'dddddddd-0000-0000-0000-000000000002'::uuid],repeat('a',64));
+    raise exception '束と違うファイルの組で解析できた';
+  exception when insufficient_privilege then null; end;
   begin
     perform public.claim_koseki_analysis('dddddddd-0000-0000-0000-000000000002',array['dddddddd-0000-0000-0000-000000000002'::uuid],repeat('b',64));
     raise exception '期限切れの原本で解析できた';
@@ -56,4 +61,4 @@ do $$ declare old_token uuid; j jsonb; f uuid := 'dddddddd-0000-0000-0000-000000
   if public.finish_koseki_analysis(f,old_token,'{}',null) then raise exception '旧リースが上書き'; end if;
 end $$;
 rollback;
-\echo 'PASS 解析ジョブ: 再開・キャッシュ・リース・NULL・他事務所・保管期間'
+\echo 'PASS 解析ジョブ: 再開・キャッシュ・リース・NULL・束の不一致・他事務所・保管期間'

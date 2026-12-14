@@ -262,75 +262,6 @@ reset realtime.topic;
 
 reset role;
 
--- ---- 31〜37) 0018・0019: 解析ジョブ ----
--- 解析結果（読み取った人物・本籍）は原本と同じ機微情報。行の書き込みは関数だけに限り、
--- 原本を扱える人だけが始め・終え・読めることを確かめる。リース（token）で二重実行を防ぐ
-create temp table job_tokens (who text, token uuid);
-grant all on job_tokens to authenticated;
-
-set role authenticated;
--- 他事務所の利用者は、担当外の原本の解析を始められない
-set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
-do $$ begin
-  perform public.claim_koseki_analysis('dddddddd-0000-0000-0000-000000000001',
-    array['dddddddd-0000-0000-0000-000000000001']::uuid[], repeat('a', 64));
-  insert into rls_results values ('他事務所の利用者は解析を始められない', false);
-exception when others then
-  insert into rls_results values ('他事務所の利用者は解析を始められない', true);
-end $$;
-
--- 担当の作業者は始められる。送ったファイルの組が実際の束と違えば拒む（別の原本を混ぜさせない）
-set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
-do $$ begin
-  perform public.claim_koseki_analysis('dddddddd-0000-0000-0000-000000000001',
-    array['dddddddd-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-000000000002']::uuid[], repeat('a', 64));
-  insert into rls_results values ('束と違うファイルの組では解析を始められない', false);
-exception when others then
-  insert into rls_results values ('束と違うファイルの組では解析を始められない', true);
-end $$;
-
-insert into job_tokens
-select 'worker', (j->>'lease_token')::uuid
-  from (select public.claim_koseki_analysis('dddddddd-0000-0000-0000-000000000001',
-          array['dddddddd-0000-0000-0000-000000000001']::uuid[], repeat('a', 64)) as j) claimed
- where (j->>'claimed')::boolean;
-insert into rls_results
-select '担当の作業者は解析を始められる', count(*) = 1 from job_tokens where who = 'worker';
-
--- 実行中は、同じ事務所の別の人が始めても二重に走らない（課金を重ねない）
-set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
-insert into rls_results
-select '実行中の解析は二重に始まらない',
-       not (public.claim_koseki_analysis('dddddddd-0000-0000-0000-000000000001',
-              array['dddddddd-0000-0000-0000-000000000001']::uuid[], repeat('a', 64))->>'claimed')::boolean;
-
--- 他事務所の利用者は解析結果を読めない
-set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
-insert into rls_results
-select '他事務所の利用者は解析ジョブを読めない', count(*) = 0 from koseki_analysis_jobs;
-
--- リースを持たない人は終えられない（古い処理や他人が結果を上書きしない）
-set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
-insert into rls_results
-select 'リースを持たない人は解析を終えられない',
-       not public.finish_koseki_analysis('dddddddd-0000-0000-0000-000000000001', gen_random_uuid(),
-             '{"people":[],"families":[]}'::jsonb, null, 'm');
-
--- リースを持つ作業者が終えると、ジョブとファイル一覧の状態が同時に確定する
-set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
--- 終える呼び出しと確かめる読み取りは別の文にする（同じ文の中では、その文が書いた変更が見えない）
-insert into job_tokens
-select 'finished', case when public.finish_koseki_analysis('dddddddd-0000-0000-0000-000000000001', token,
-         '{"people":[],"families":[]}'::jsonb, null, 'm') then token end
-  from job_tokens where who = 'worker';
-insert into rls_results
-select '解析を終えると結果とファイル一覧の状態が同時に確定する',
-       (select count(*) from job_tokens where who = 'finished' and token is not null) = 1
-       and (select analysis_status from koseki_files where id = 'dddddddd-0000-0000-0000-000000000001') = 'success'
-       and (select status from koseki_analysis_jobs where file_id = 'dddddddd-0000-0000-0000-000000000001') = 'success';
-
-reset role;
-
 -- ---- 結果の出力 ----
 \echo ''
 \echo '=== RLS 検証結果 ==='
@@ -347,7 +278,7 @@ from rls_results;
 do $$
 declare
   -- 上の検証の数と一致させること。検証を増やしたらこの値も更新する
-  c_expected constant integer := 37;
+  c_expected constant integer := 30;
   v_failed integer;
   v_total integer;
 begin
