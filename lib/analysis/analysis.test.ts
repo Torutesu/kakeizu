@@ -452,3 +452,18 @@ describe('子のいない夫婦の婚姻日を落とさない', () => {
     expect(KOSEKI_SYSTEM_INSTRUCTION).toContain('婚姻日・離婚日は、夫婦どちらの身分事項に書かれていても読み取り')
   })
 })
+
+describe('Gemini 用スキーマの必須項目が、共通スキーマの検査と一致する', () => {
+  // 食い違うと、Gemini が省いてよい項目を省いた正しい回答を、共通スキーマの検査が丸ごと捨てる
+  type Shape = { properties?: Record<string, Shape>; items?: Shape; required?: string[] }
+  const gemini = KOSEKI_RESPONSE_SCHEMA as unknown as Shape
+  const requiredOf = (shape: Shape | undefined) => [...(shape?.required ?? [])].sort()
+  const zodKeys = (shape: { shape: Record<string, unknown> }) => Object.keys(shape.shape).sort()
+
+  it('人物', () => {
+    expect(requiredOf(gemini.properties?.people?.items)).toEqual(zodKeys(kosekiResultSchema.shape.people.element))
+  })
+  it('家族', () => {
+    expect(requiredOf(gemini.properties?.families?.items)).toEqual(zodKeys(kosekiResultSchema.shape.families.element))
+  })
+})
