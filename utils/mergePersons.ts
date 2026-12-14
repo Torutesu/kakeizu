@@ -244,8 +244,16 @@ export function mergePersonsInState(
       ...existing.children,
       ...family.children.filter(c => !childIds.has(c.id)),
     ]
-    existing.marriageDate = existing.marriageDate || family.marriageDate
-    existing.divorceDate = existing.divorceDate || family.divorceDate
+    // 日付は西暦と原文（和暦）を組で補う。西暦だけを補うと原文が失われ（元号表記・照合の手掛かりが消える）、
+    // 片方ずつ補うと別の記載の原文と西暦が組になってしまう（取り込みの統合と同じ扱い）
+    if (!existing.marriageDate && !existing.marriageOriginalDate) {
+      existing.marriageDate = family.marriageDate
+      existing.marriageOriginalDate = family.marriageOriginalDate
+    }
+    if (!existing.divorceDate && !existing.divorceOriginalDate) {
+      existing.divorceDate = family.divorceDate
+      existing.divorceOriginalDate = family.divorceOriginalDate
+    }
   }
 
   const nextRegistries = registries.map(registry => ({
