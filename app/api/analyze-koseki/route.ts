@@ -7,7 +7,7 @@ import { validateFileContent, isAllowedKosekiMimeType } from '@/lib/security/fil
 import { checkAnalysisRateLimit } from '@/lib/security/rateLimit'
 
 export const runtime = 'nodejs'
-// 現行Hobbyの300秒内に1単位を確定し、長い書類は領域ごとに再開する。
+// 300秒内に1単位を確定し、長い書類は領域ごとに再開する。
 export const maxDuration = 300
 
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024 // 20MB
@@ -26,6 +26,7 @@ export async function POST(request: NextRequest) { return handle(request, false)
 export async function GET(request: NextRequest) { return handle(request, true) }
 
 async function handle(request: NextRequest, readOnly: boolean) {
+  const startedAt = performance.now()
   try {
     const supabase = await createSupabaseServerClient()
     const {
@@ -162,10 +163,14 @@ async function handle(request: NextRequest, readOnly: boolean) {
       configuration: Object.fromEntries(['OPENROUTER_PRODUCTION_MODEL', 'OPENROUTER_SAMPLE_MODEL', 'GEMINI_MODEL', 'ANALYSIS_PROVIDER', 'ANALYSIS_ENSEMBLE', 'AI_SAMPLE_ONLY', 'AI_NO_TRAINING_CONFIRMED', 'OPENROUTER_SAFETY_RETENTION_ACCEPTED'].map(key => [key, process.env[key] ?? null])),
     })).digest('hex')
     const present = (job: { status: string; result: unknown; error: string | null; lease_until: string; input_key: string; progress?: { completed?: number; total?: number } }) => {
-      if (job.status === 'running' && new Date(job.lease_until).getTime() > Date.now()) return NextResponse.json({ success: false, pending: true, ...(job.input_key === inputKey ? { data: job.result, fileIds, progress: job.progress } : {}) }, { status: 202 })
+      // 同じ途中結果を3秒ごとに転送しない。別タブの初回照会と完了・失敗では必ず結果を返す。
+      const received = readOnly ? request.nextUrl.searchParams.get('received') : null
+      const unchanged = job.progress?.completed !== undefined && received === String(job.progress.completed)
+      const partial = unchanged ? {} : { data: job.result, fileIds, progress: job.progress }
+      if (job.status === 'running' && new Date(job.lease_until).getTime() > Date.now()) return NextResponse.json({ success: false, pending: true, ...(job.input_key === inputKey ? partial : {}) }, { status: 202 })
       if (job.input_key !== inputKey) return NextResponse.json({ success: false, error: '原本または設定が変わりました。戸籍一覧から再開してください。' }, { status: 422 })
       if (job.status === 'success' && job.input_key === inputKey) return NextResponse.json({ success: true, data: job.result, fileIds })
-      if (job.status === 'queued') return NextResponse.json({ success: false, pending: true, continue: true, data: job.result, fileIds, progress: job.progress }, { status: 202 })
+      if (job.status === 'queued') return NextResponse.json({ success: false, pending: true, continue: true, ...partial }, { status: 202 })
       return NextResponse.json({ success: false, data: job.result, fileIds, error: job.error ?? '処理が中断されました。戸籍一覧から再開してください。' }, { status: 422 })
     }
     if (readOnly) {
@@ -239,7 +244,7 @@ async function handle(request: NextRequest, readOnly: boolean) {
         }
 
 
-        const result = await runAnalysisStep({ parts }, job.result, job.progress, fileIds, override)
+        const result = await runAnalysisStep({ parts }, job.result, job.progress, fileIds, override, startedAt + 10_000)
         const { data: finished, error } = await supabase.rpc('finish_koseki_analysis', {
           p_file: fileIds[0], p_token: job.lease_token,
           p_result: result.data ?? null,

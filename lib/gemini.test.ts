@@ -54,6 +54,7 @@ it('全ページの完了前に保存済みページを渡し、同じ進捗を�
   expect(receive).toHaveBeenCalledOnce()
   expect(receive.mock.calls[0][0].people[0].source_file_ids).toEqual(['f'])
   await vi.advanceTimersByTimeAsync(6000)
+  expect(fetcher.mock.calls[1][0]).toContain('received=1')
   expect((await pending).success).toBe(false)
   expect(receive).toHaveBeenCalledOnce()
 })

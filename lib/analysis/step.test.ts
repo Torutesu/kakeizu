@@ -226,3 +226,23 @@ it('並行の完了順が逆でも既存人物と両方の出典を保持し、�
  await runAnalysisStep(input,result.data!,result.progress!,['f'])
  expect(runKosekiAnalysis).toHaveBeenCalledTimes(2)
 })
+
+it('新規の原本を再取得せず、残枠不足なら最初の1ページだけ読んで保存に渡す', async () => {
+  vi.stubEnv('OPENROUTER_PRODUCTION_MODEL', 'google/gemini-4-carbon')
+  vi.mocked(planSegments).mockResolvedValue(wholeProgress())
+  vi.mocked(canStartTwoReadings).mockResolvedValue(false)
+  vi.mocked(runKosekiAnalysis).mockResolvedValue({ success: true, data: empty, provider: 'openrouter', model: 'fixed', usage: null })
+  const step = await runAnalysisStep(input, null, null, ['f'], undefined, performance.now() + 10000)
+  expect(planSegments).toHaveBeenCalledOnce()
+  expect(runKosekiAnalysis).toHaveBeenCalledOnce()
+  expect(runKosekiAnalysis).toHaveBeenCalledWith(input, undefined, true, wholeProgress().remaining[0], true)
+  expect(step.progress).toMatchObject({ completed: 1, remaining: wholeProgress().remaining.slice(1) })
+})
+it('原本取得や計画が遅いときはAIを開始せず、保存した計画から再開する', async () => {
+  vi.stubEnv('OPENROUTER_PRODUCTION_MODEL', 'google/gemini-4-carbon')
+  vi.mocked(planSegments).mockResolvedValue(wholeProgress())
+  const step = await runAnalysisStep(input, null, null, ['f'], undefined, performance.now() - 1)
+  expect(step.progress).toEqual(wholeProgress())
+  expect(step.continue).toBe(true)
+  expect(runKosekiAnalysis).not.toHaveBeenCalled()
+})

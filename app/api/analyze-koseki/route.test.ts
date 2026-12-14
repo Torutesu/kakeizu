@@ -54,3 +54,21 @@ it('解析例外の本文を保存せず、再開できる失敗にする', asyn
   expect(JSON.stringify(call)).not.toContain('SECRET_PERSON')
   expect(call?.[1]).toMatchObject({ p_result: null })
 })
+it('受信済みの途中結果だけ転送を省き、新しい進捗と最終結果は必ず返す', async () => {
+  await post()
+  const input_key = rpc.mock.calls.find(([name]) => name === 'claim_koseki_analysis')![1].p_input_key
+  const job = { input_key, status: 'running', lease_until: new Date(Date.now() + 60000).toISOString(),
+    progress: { completed: 1, total: 2 }, result: { people: [{ id: 'p' }], families: [] } }
+  const from = query.getMockImplementation()!
+  query.mockImplementation(table => table === 'koseki_analysis_jobs'
+    ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: job }) }) }) } : from(table))
+  const poll = async (suffix: string) => (await GET(new NextRequest('http://localhost/api/analyze-koseki?projectId=p&fileId=f' + suffix))).json()
+  expect(await poll('')).toMatchObject({ data: job.result })
+  expect(await poll('&received=1')).not.toHaveProperty('data')
+  job.status = 'queued'
+  expect(await poll('&received=1')).toEqual({ success: false, pending: true, continue: true })
+  job.progress.completed++
+  expect(await poll('&received=1')).toMatchObject({ data: job.result })
+  job.status = 'success'
+  expect(await poll('&received=2')).toMatchObject({ success: true, data: job.result })
+})

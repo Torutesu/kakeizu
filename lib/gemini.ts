@@ -74,7 +74,7 @@ export async function analyzeStoredKoseki(
         continue
       }
       await new Promise(resolve => setTimeout(resolve, 3000))
-      response = await fetch(`/api/analyze-koseki?${new URLSearchParams({ projectId, fileId, ...(options?.provider ? { provider: options.provider } : {}), ...(options?.model ? { model: options.model } : {}) })}`, { cache: 'no-store' })
+      response = await fetch(`/api/analyze-koseki?${new URLSearchParams({ projectId, fileId, ...(delivered >= 0 ? { received: String(delivered) } : {}), ...(options?.provider ? { provider: options.provider } : {}), ...(options?.model ? { model: options.model } : {}) })}`, { cache: 'no-store' })
     }
     if (response.status === 202) return { success: false, error: '解析中です。後ほど戸籍一覧から再開してください。' }
     // 解析は数分かかることがあり、その間にログインの期限が切れうる。

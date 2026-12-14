@@ -15,7 +15,13 @@ export interface AnalysisStepResult {
   model?: string
 }
 /** 新規のページ計画は最大2ページを並行する。AIの入力・出力は変えず、待ち時間だけを重ねる。 */
-export async function runAnalysisStep(input: AnalysisInput, previous: FamilyTreeData | null, progress: SegmentProgress | null, fileIds: string[], override?: AnalysisOverride): Promise<AnalysisStepResult> {
+export async function runAnalysisStep(input: AnalysisInput, previous: FamilyTreeData | null, progress: SegmentProgress | null, fileIds: string[], override?: AnalysisOverride, startBefore?: number): Promise<AnalysisStepResult> {
+  // 計画だけで原本を再取得しない。260秒のAI待機と保存に余裕がない時は従来どおり計画を引き継ぐ。
+  if (startBefore !== undefined && !progress && !override && process.env.OPENROUTER_PRODUCTION_MODEL === 'google/gemini-4-carbon') {
+    const planned = await runSingleAnalysisStep(input, previous, null, fileIds)
+    if (!planned.progress?.remaining.length || performance.now() >= startBefore) return planned
+    progress = planned.progress
+  }
   const segments = progress?.remaining.slice(0, 2)
   // 再開中の旧ジョブは元の順次処理を維持する。実験の縦分割計画も従来どおりに扱う。
   const wholePages = progress?.parallelWholePages && process.env.KOSEKI_COLUMN_RECOVERY !== 'true' && segments?.every(segment => segment.tile === -1 && segment.layout !== 'plan-ruled')
