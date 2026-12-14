@@ -182,3 +182,17 @@ it('姓を読めない同じ生年月日の人物も照合候補にし、同性�
   expect(findMergeCandidates([a,b],[])).toHaveLength(1)
   expect(findMergeCandidates([a,{...b,name:a.name,birth:{...b.birth,date:'1927-11-06'}}],[])).toHaveLength(0)
 })
+
+describe('mergePersonsInState: 婚姻日の原文', () => {
+  it('家族がまとまるとき、婚姻日の西暦と原文（和暦）を組で引き継ぐ', () => {
+    const keep = person('keep', '甲野', '春子')
+    const drop = person('drop', '乙野', '春子')
+    const husband = person('h', '甲野', '太郎')
+    const withDate = { ...family('f2', [drop, husband]), marriageDate: '1955-06-01', marriageOriginalDate: '昭和参拾年六月壱日' }
+    const result = mergePersonsInState([keep, drop, husband], [family('f1', [keep, husband]), withDate], [], 'keep', 'drop')
+    expect(result.families).toHaveLength(1)
+    // 以前は西暦だけを引き継ぎ、原文が失われていた
+    expect(result.families[0].marriageDate).toBe('1955-06-01')
+    expect(result.families[0].marriageOriginalDate).toBe('昭和参拾年六月壱日')
+  })
+})

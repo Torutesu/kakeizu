@@ -71,48 +71,65 @@ export function findMergeCandidates(
 
   const candidates: MergeCandidate[] = []
 
-  for (let i = 0; i < persons.length; i++) {
-    for (let j = i + 1; j < persons.length; j++) {
-      const a = persons[i]
-      const b = persons[j]
-      if (related.has(pairKey(a.id, b.id))) continue
-
-      const aBirth = extractYear(a.birth?.date)
-      const bBirth = extractYear(b.birth?.date)
-      const aGiven = a.name?.given_name ?? ''
-      const bGiven = b.name?.given_name ?? ''
-      const aSurname = a.name?.surname ?? ''
-      const bSurname = b.name?.surname ?? ''
-
-      if (!aGiven.trim() || aGiven !== bGiven) continue
-      if (a.sex && b.sex && a.sex !== b.sex) continue
-      // 確定した年月日が違うものは候補の先頭へ勧めない。必要なら手動検索で照合する。
-      if ([['birth', a.birth?.date, b.birth?.date], ['death', a.death?.date, b.death?.date]].some(([, x, y]) => x && y && /^\d{4}-\d{2}-\d{2}$/.test(x) && /^\d{4}-\d{2}-\d{2}$/.test(y) && x !== y)) continue
-      let reason: string | null = null
-
-      if (
-        aGiven !== '' &&
-        aGiven === bGiven &&
-        aSurname !== bSurname &&
-        aBirth !== null &&
-        aBirth === bBirth
-      ) {
-        // 婚姻による改姓。名と生年が一致し、姓だけが違う
-        reason = `名と生年（${aBirth}年）が一致し、姓が異なります。婚姻による改姓の可能性があります`
-      } else if (sameName(a, b) && (aBirth === null) !== (bBirth === null)) {
-        // 氏名が同じで、片方だけ生年が不明
-        reason = '氏名が一致し、片方の生年が不明です'
-      } else if (sameName(a, b) && aBirth === null && bBirth === null) {
-        reason = '氏名が一致し、双方の生年が不明です'
-      }
-
-      if (!reason && sameName(a, b) && a.birth?.date && a.birth.date === b.birth?.date) reason = '氏名と生年月日が一致します。出典を照合してください'
-      if (!reason && (!aSurname || !bSurname)) reason = '名が一致し、片方の姓が未確定です。別人の可能性もあるため原本の関係・日付を照合してください'
-      if (!reason) continue
-
-      const [keep, drop] = richness(a) >= richness(b) ? [a, b] : [b, a]
-      candidates.push({ keepId: keep.id, dropId: drop.id, reason })
+  // 名が一致しない組は候補にならない（下の判定の最初で外れる）。全員の組み合わせを調べると
+  // 800人で約13万組になり、編集・ドラッグ・相手の保存のたびに100ms以上かかっていたため、
+  // 名ごとに分けて、同じ名どうしの組だけを調べる。並び順は従来（i, j の順）のまま
+  const indexesByGiven = new Map<string, number[]>()
+  persons.forEach((person, index) => {
+    const given = person.name?.given_name ?? ''
+    if (!given.trim()) return
+    const list = indexesByGiven.get(given)
+    if (list) list.push(index)
+    else indexesByGiven.set(given, [index])
+  })
+  const pairs: Array<[number, number]> = []
+  for (const indexes of indexesByGiven.values()) {
+    for (let x = 0; x < indexes.length; x++) {
+      for (let y = x + 1; y < indexes.length; y++) pairs.push([indexes[x], indexes[y]])
     }
+  }
+  pairs.sort(([ai, aj], [bi, bj]) => ai - bi || aj - bj)
+
+  for (const [i, j] of pairs) {
+    const a = persons[i]
+    const b = persons[j]
+    if (related.has(pairKey(a.id, b.id))) continue
+
+    const aBirth = extractYear(a.birth?.date)
+    const bBirth = extractYear(b.birth?.date)
+    const aGiven = a.name?.given_name ?? ''
+    const bGiven = b.name?.given_name ?? ''
+    const aSurname = a.name?.surname ?? ''
+    const bSurname = b.name?.surname ?? ''
+
+    if (!aGiven.trim() || aGiven !== bGiven) continue
+    if (a.sex && b.sex && a.sex !== b.sex) continue
+    // 確定した年月日が違うものは候補の先頭へ勧めない。必要なら手動検索で照合する。
+    if ([['birth', a.birth?.date, b.birth?.date], ['death', a.death?.date, b.death?.date]].some(([, x, y]) => x && y && /^\d{4}-\d{2}-\d{2}$/.test(x) && /^\d{4}-\d{2}-\d{2}$/.test(y) && x !== y)) continue
+    let reason: string | null = null
+
+    if (
+      aGiven !== '' &&
+      aGiven === bGiven &&
+      aSurname !== bSurname &&
+      aBirth !== null &&
+      aBirth === bBirth
+    ) {
+      // 婚姻による改姓。名と生年が一致し、姓だけが違う
+      reason = `名と生年（${aBirth}年）が一致し、姓が異なります。婚姻による改姓の可能性があります`
+    } else if (sameName(a, b) && (aBirth === null) !== (bBirth === null)) {
+      // 氏名が同じで、片方だけ生年が不明
+      reason = '氏名が一致し、片方の生年が不明です'
+    } else if (sameName(a, b) && aBirth === null && bBirth === null) {
+      reason = '氏名が一致し、双方の生年が不明です'
+    }
+
+    if (!reason && sameName(a, b) && a.birth?.date && a.birth.date === b.birth?.date) reason = '氏名と生年月日が一致します。出典を照合してください'
+    if (!reason && (!aSurname || !bSurname)) reason = '名が一致し、片方の姓が未確定です。別人の可能性もあるため原本の関係・日付を照合してください'
+    if (!reason) continue
+
+    const [keep, drop] = richness(a) >= richness(b) ? [a, b] : [b, a]
+    candidates.push({ keepId: keep.id, dropId: drop.id, reason })
   }
 
   return candidates
@@ -132,6 +149,7 @@ function union(a: string[] | undefined, b: string[] | undefined): string[] | und
 
 /** 親の集合と関係種別が同じ家族は同一ユニットとみなす */
 function familyKey(family: FamilyGroup): string {
+  if (!family.parents.length) return 'unknown:' + family.id
   return `${family.parents.map(p => p.id).sort().join(',')}|${family.relationType}`
 }
 
@@ -227,8 +245,16 @@ export function mergePersonsInState(
       ...existing.children,
       ...family.children.filter(c => !childIds.has(c.id)),
     ]
-    existing.marriageDate = existing.marriageDate || family.marriageDate
-    existing.divorceDate = existing.divorceDate || family.divorceDate
+    // 日付は西暦と原文（和暦）を組で補う。西暦だけを補うと原文が失われ（元号表記・照合の手掛かりが消える）、
+    // 片方ずつ補うと別の記載の原文と西暦が組になってしまう（取り込みの統合と同じ扱い）
+    if (!existing.marriageDate && !existing.marriageOriginalDate) {
+      existing.marriageDate = family.marriageDate
+      existing.marriageOriginalDate = family.marriageOriginalDate
+    }
+    if (!existing.divorceDate && !existing.divorceOriginalDate) {
+      existing.divorceDate = family.divorceDate
+      existing.divorceOriginalDate = family.divorceOriginalDate
+    }
   }
 
   const nextRegistries = registries.map(registry => ({

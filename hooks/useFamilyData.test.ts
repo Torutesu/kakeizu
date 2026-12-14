@@ -330,6 +330,30 @@ describe('useFamilyData', () => {
     expect(result.current.persons[0].name.surname).toBe('相手')
   })
 
+  it('確認を待つ間に他の人の保存が届いても、待っていた操作は最新の状態に重ねる（相手の編集を消さない）', async () => {
+    const person = (id: string, surname: string) => ({
+      id,
+      generation: 1,
+      sex: null,
+      name: { surname, given_name: '太郎' },
+      birth: { original_date: null, date: null, place: null },
+      death: { original_date: null, date: null, place: null },
+    })
+    mockedLoad.mockResolvedValue({ data: { people: [person('a', '甲野'), person('b', '乙野')], families: [] }, version: 1 })
+    const result = await setupHook()
+
+    // 削除の確認ダイアログを開いた時点の関数を持ったまま待つ
+    const staleDelete = result.current.deletePerson
+
+    // 待っている間に、相手が b の姓を直して保存した
+    const onRemoteSave = mockedSubscribe.mock.calls.at(-1)![1]
+    act(() => { onRemoteSave({ data: { people: [person('a', '甲野'), person('b', '相手')], families: [] }, version: 2 }) })
+
+    // 確認して a を消す。相手が直した b は残る
+    act(() => { staleDelete('a') })
+    expect(result.current.persons.map(p => [p.id, p.name.surname])).toEqual([['b', '相手']])
+  })
+
   it('編集権限がない場合は自動保存しない', async () => {
     mockedCanEdit.mockResolvedValue(false)
     const result = await setupHook()
@@ -784,4 +808,69 @@ it.each(['{', '{"baselineVersion":1,"delta":{}}'])('破損した端末の変更�
   })
   expect(mockedSave).not.toHaveBeenCalled()
   expect(localStorage.getItem(key)).toBe(raw)
+})
+
+describe('他の人の保存と自分の操作が重なったとき', () => {
+  const P = (id: string, given: string) => ({
+    id, generation: 1, sex: 'male' as const, name: { surname: '甲野', given_name: given },
+    birth: { date: null, original_date: null, place: null }, death: { date: null, original_date: null, place: null },
+  })
+  const remoteCallback = () => mockedSubscribe.mock.calls.at(-1)![1]
+
+  beforeEach(() => {
+    mockedLoad.mockResolvedValue({ data: { people: [P('a', '太郎')], families: [] }, version: 1 })
+  })
+
+  it('相手の保存を受け取った直後（描画の前）に編集しても、相手の追加した人物を消さない', async () => {
+    const result = await setupHook()
+    act(() => {
+      remoteCallback()({ version: 2, data: { people: [P('a', '太郎'), P('b', '花子')], families: [] } })
+      result.current.updatePerson('a', { name: { surname: '甲野', given_name: '一郎' } })
+    })
+    expect(result.current.persons.map(p => `${p.id}:${p.name.given_name}`).sort()).toEqual(['a:一郎', 'b:花子'])
+    await waitFor(() => expect(mockedSave).toHaveBeenCalled(), { timeout: 3000 })
+    expect(mockedSave.mock.calls.at(-1)![1].people.map(p => p.id).sort()).toEqual(['a', 'b'])
+  })
+
+  it('同じ瞬間に続けて2人追加しても、両方残る', async () => {
+    const result = await setupHook()
+    act(() => {
+      result.current.addPerson({ id: 'x', name: { surname: '乙', given_name: '一' } })
+      result.current.addPerson({ id: 'y', name: { surname: '乙', given_name: '二' } })
+    })
+    expect(result.current.persons.map(p => p.id).sort()).toEqual(['a', 'x', 'y'])
+  })
+
+  it('自分の保存の折り返しが応答より先に届いても、アンドゥで自分の操作を戻せる', async () => {
+    mockedSave.mockImplementation(async (_projectId, tree, _baseline, expectedVersion) => {
+      remoteCallback()({ version: expectedVersion + 1, data: tree })
+      await new Promise(resolve => setTimeout(resolve, 10))
+      return { ok: true, version: expectedVersion + 1, data: tree, mergedRemoteChanges: false }
+    })
+    const result = await setupHook()
+    act(() => { result.current.updatePerson('a', { name: { surname: '甲野', given_name: '一郎' } }) })
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'), { timeout: 3000 })
+    act(() => { result.current.undo() })
+    expect(result.current.persons[0].name.given_name).toBe('太郎')
+  })
+
+  it('相手の新しい版が自分の保存の応答より先に届いても、版数を古い方へ戻さない', async () => {
+    let saves = 0
+    mockedSave.mockImplementation(async (_projectId, tree, baseline, expectedVersion) => {
+      saves++
+      if (saves === 1) {
+        // 自分の保存（版2）の上に、相手が b を足して版3を保存した。その通知が先に届く
+        remoteCallback()({ version: expectedVersion + 2, data: { ...tree, people: [...tree.people, P('b', '花子')] } })
+        await new Promise(resolve => setTimeout(resolve, 10))
+        return { ok: true, version: expectedVersion + 1, data: tree, mergedRemoteChanges: false }
+      }
+      // 2回目の保存があるなら、相手の b を自分の変更として送り直していないこと
+      expect(baseline.people.map(p => p.id).sort()).toEqual(['a', 'b'])
+      return { ok: true, version: expectedVersion + 1, data: tree, mergedRemoteChanges: false }
+    })
+    const result = await setupHook()
+    act(() => { result.current.updatePerson('a', { name: { surname: '甲野', given_name: '一郎' } }) })
+    await waitFor(() => expect(result.current.savedVersion).toBe(3), { timeout: 3000 })
+    expect(result.current.persons.map(p => p.id).sort()).toEqual(['a', 'b'])
+  })
 })

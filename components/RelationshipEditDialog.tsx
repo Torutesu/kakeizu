@@ -38,9 +38,18 @@ export function RelationshipEditDialog({
 }: RelationshipEditDialogProps) {
   const [newSpouse, setNewSpouse] = useState('')
   const [marriageDate, setMarriageDate] = useState('')
+  const [childTarget, setChildTarget] = useState('')
   const [newChild, setNewChild] = useState('')
   const [newParent, setNewParent] = useState('')
   const [parentType, setParentType] = useState<'blood' | 'adoption'>('blood')
+  useEffect(() => {
+    setChildTarget('')
+    setNewChild('')
+    setNewSpouse('')
+    setNewParent('')
+    setMarriageDate('')
+    setParentType('blood')
+  }, [person?.id, isOpen])
   const { confirm, confirmDialog } = useConfirm()
 
   // 現在の人物に関連する家族関係を取得
@@ -86,19 +95,18 @@ export function RelationshipEditDialog({
     setMarriageDate('')
   }
 
+  // 再婚・養子縁組では、一覧の先頭がその子の親とは限らない。
+  const parentPairs = personFamilies.filter(f => f.parents.length === 2 && f.parents.some(p => p.id === person?.id))
+  const existingMarriage = parentPairs.find(f => 'family:' + f.id === childTarget && f.relationType === parentType)
+  const targetValid = parentPairs.length === 0 || childTarget === 'single' || Boolean(existingMarriage)
   const handleAddChild = () => {
     if (!person || !newChild) return
 
-    // 既存の配偶者関係があるかチェック
-    const existingMarriage = personFamilies.find(family => 
-      family.parents.length === 2 && family.parents.some(p => p.id === person.id)
-    )
-
+    const child = availableChildren.find(c => c.id === newChild)
+    if (!child || !targetValid) return
     if (existingMarriage) {
-      // 既存の結婚関係に子供を追加
-      const currentChildren = existingMarriage.children.map(c => c.id)
       onUpdateFamily(existingMarriage.id, {
-        children: [...existingMarriage.children, availableChildren.find(c => c.id === newChild)!]
+        children: [...existingMarriage.children, child]
       })
     } else {
       // 新しい家族関係を作成（単親）
@@ -110,6 +118,7 @@ export function RelationshipEditDialog({
     }
 
     setNewChild('')
+    setChildTarget('')
   }
 
   const handleAddParent = () => {
@@ -250,26 +259,28 @@ export function RelationshipEditDialog({
           {/* 子供を追加 */}
           <div className="space-y-4">
             <h4 className="text-lg font-semibold">子供を追加</h4>
+            {parentPairs.length > 0 && <label className="block text-sm">親の組み合わせ
+              <select data-child-target className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                value={childTarget} onChange={e => setChildTarget(e.target.value)}>
+                <option value="">原本と照合して選択してください</option>
+                <option value="single">{person.displayName}のみを親として登録</option>
+                {parentPairs.filter(f => f.relationType === parentType).map(f =>
+                  <option key={f.id} value={'family:' + f.id}>{f.parents.map(p => p.displayName).join('・')} {f.marriageOriginalDate || f.marriageDate} {f.divorceDate || f.divorceOriginalDate ? '（離婚）' : ''}</option>)}
+              </select>
+            </label>}
             
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <Label>子供</Label>
-                <Select value={newChild} onValueChange={setNewChild}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="子供を選択" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableChildren.map(person => (
-                      <SelectItem key={person.id} value={person.id}>
-                        {person.displayName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <select aria-label="追加する子供" data-child-person className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                  value={newChild} onChange={e => setNewChild(e.target.value)}>
+                  <option value="">子供を選択</option>
+                  {availableChildren.map(child => <option key={child.id} value={child.id}>{child.displayName} {child.birth?.date}</option>)}
+                </select>
               </div>
               <div>
                 <Label>関係の種類</Label>
-                <Select value={parentType} onValueChange={(value: 'blood' | 'adoption') => setParentType(value)}>
+                <Select value={parentType} onValueChange={(value: 'blood' | 'adoption') => { setChildTarget(''); setParentType(value) }}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -280,7 +291,7 @@ export function RelationshipEditDialog({
                 </Select>
               </div>
               <div className="flex items-end">
-                <Button onClick={handleAddChild} disabled={!newChild}>
+                <Button data-add-child onClick={handleAddChild} disabled={!newChild || !targetValid}>
                   <Plus className="w-4 h-4 mr-2" />
                   追加
                 </Button>
@@ -310,7 +321,7 @@ export function RelationshipEditDialog({
               </div>
               <div>
                 <Label>関係の種類</Label>
-                <Select value={parentType} onValueChange={(value: 'blood' | 'adoption') => setParentType(value)}>
+                <Select value={parentType} onValueChange={(value: 'blood' | 'adoption') => { setChildTarget(''); setParentType(value) }}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>

@@ -58,3 +58,42 @@ it('全ページの完了前に保存済みページを渡し、同じ進捗を�
   expect((await pending).success).toBe(false)
   expect(receive).toHaveBeenCalledOnce()
 })
+it('回数制限の待ちの後も、有料の再解析（force）の指定を落とさない', async () => {
+  vi.useFakeTimers()
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 429, headers: { 'Retry-After': '5' } }))
+    .mockResolvedValueOnce(new Response('{"success":true,"data":{"people":[],"families":[]}}'))
+  vi.stubGlobal('fetch', fetcher)
+  const pending = analyzeStoredKoseki('project', 'f', { force: true })
+  await vi.advanceTimersByTimeAsync(5000)
+  await pending
+  // 以前は待ちの後に force:false で送り、保存済みの古い結果を「取り込みました」と返していた
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).force).toBe(true)
+})
+it('画面を離れたら照会を止め、取り込まずに知らせる', async () => {
+  vi.useFakeTimers()
+  const fetcher = vi.fn().mockImplementation(() => Promise.resolve(new Response('{"pending":true}', { status: 202 })))
+  vi.stubGlobal('fetch', fetcher)
+  const controller = new AbortController()
+  const onPartial = vi.fn()
+  const pending = analyzeStoredKoseki('project', 'f', undefined, onPartial, controller.signal)
+  await vi.advanceTimersByTimeAsync(3000)
+  const calls = fetcher.mock.calls.length
+  controller.abort()
+  const result = await pending
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(result.aborted).toBe(true)
+  expect(result.success).toBe(false)
+  expect(fetcher.mock.calls.length).toBe(calls)
+  expect(onPartial).not.toHaveBeenCalled()
+})
+it('受理後の続きが回数制限にかかっても、最初からの有料再解析には戻さない', async () => {
+  vi.useFakeTimers()
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response('{"continue":true}', { status: 202 }))
+    .mockResolvedValueOnce(new Response('{}', { status: 429, headers: { 'Retry-After': '1' } }))
+    .mockResolvedValueOnce(new Response('{"success":true,"data":{"people":[],"families":[]}}'))
+  vi.stubGlobal('fetch', fetcher)
+  const pending = analyzeStoredKoseki('project', 'f', { force: true })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect((await pending).success).toBe(true)
+  expect(fetcher.mock.calls.map(call => JSON.parse(call[1].body).force)).toEqual([true, false, false])
+})

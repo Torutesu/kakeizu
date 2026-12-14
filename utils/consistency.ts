@@ -186,6 +186,11 @@ export function checkConsistency(data: FamilyTreeData, now: Date = new Date()): 
       .map(id => byId.get(id))
       .filter((p): p is PersonData => p !== undefined)
 
+    if (!parents.length && children.length) {
+      issues.push({ severity: 'warning', code: 'missing_parents', personIds: children.map(c => c.id),
+        message: '親が未特定です。原本を確認し、親子関係を補ってください。' })
+    }
+
     // 婚姻日・離婚日の和暦も同じ規則で検算する。関係する人物は親（夫婦）
     for (const [label, field] of [
       ['婚姻日', family.marriage_date],

@@ -73,6 +73,9 @@ export function loadOfflineDraft(projectId: string, userId: string): OfflineDraf
         !delta.registries.changed.every(r => Array.isArray(r.member_ids)) ||
         (delta.crossCheckIssues != null && (!Array.isArray(delta.crossCheckIssues) ||
           !delta.crossCheckIssues.every(issue => Array.isArray(issue?.personIds))))) return 'invalid'
+    if (delta.issues !== undefined && (!Array.isArray(delta.issues?.added) ||
+        !delta.issues.added.every(issue => Array.isArray(issue?.personIds)) ||
+        !Array.isArray(delta.issues.removed) || !delta.issues.removed.every(key => typeof key === 'string'))) return 'invalid'
     return parsed
   } catch {
     // 「変更なし」と混同すると、次の保存で復旧前の下書きを消してしまう。

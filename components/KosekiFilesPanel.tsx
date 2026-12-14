@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from './ui/button'
 import { Badge } from './ui/badge'
@@ -77,6 +77,14 @@ export function KosekiFilesPanel({
     if (progress) setPageProgress(progress)
   }
   const { confirm, confirmDialog } = useConfirm()
+  // 画面を離れたら進捗の照会を止める。止めないと離れた後も最長6時間照会し続け、
+  // 取り込み先の無い結果を「取り込みました」と知らせていた（解析そのものはサーバーで続く）
+  const leaveRef = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    leaveRef.current = controller
+    return () => controller.abort()
+  }, [])
 
   const handleDownload = async (file: KosekiFile) => {
     setBusyFileId(file.id)
@@ -100,7 +108,8 @@ export function KosekiFilesPanel({
     setBusyFileId(file.id)
     setPageProgress(null)
     try {
-      const result = await analyzeStoredKoseki(projectId, file.id, options, acceptPartial)
+      const result = await analyzeStoredKoseki(projectId, file.id, options, acceptPartial, leaveRef.current?.signal)
+      if (result.aborted) return
       await onRefresh()
       if (result.data) onDataExtracted(result.data)
       if (result.success && result.data) {
@@ -126,7 +135,8 @@ export function KosekiFilesPanel({
     try {
       for (const file of groups) {
         setPageProgress(null)
-        const result = await analyzeStoredKoseki(projectId, file.id, undefined, acceptPartial)
+        const result = await analyzeStoredKoseki(projectId, file.id, undefined, acceptPartial, leaveRef.current?.signal)
+        if (result.aborted) return
         if (result.data) onDataExtracted(result.data)
         if (!result.success) failed++
         done++

@@ -6,6 +6,13 @@ const pdfJsRoot = path.relative(process.cwd(), realpathSync('node_modules/pdfjs-
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // 空き容量が少ない検証端末では、ビルドごとのディスクキャッシュを作らない。
+  ...(process.env.KAKEIZU_NO_BUILD_CACHE === '1' ? {
+    webpack(config) {
+      config.cache = false
+      return config
+    },
+  } : {}),
   images: {
     unoptimized: true,
   },

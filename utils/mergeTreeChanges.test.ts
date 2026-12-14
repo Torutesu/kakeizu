@@ -162,3 +162,40 @@ describe('hasNoChanges', () => {
     expect(hasNoChanges(tree([person('a')]), tree([person('a', { sex: 'male' })]))).toBe(false)
   })
 })
+
+describe('照合の指摘を1件ずつ重ねる', () => {
+  const issue = (message: string) => ({ severity: 'warning' as const, code: 'source_date_conflict', message, personIds: ['p'] })
+  const tree = (issues: ReturnType<typeof issue>[]) => ({ people: [], families: [], crossCheckIssues: issues })
+  const messages = (data: { crossCheckIssues?: Array<{ message: string }> }) => (data.crossCheckIssues ?? []).map(i => i.message)
+
+  it('自分が確認済みにした指摘を消しても、相手が同時に足した指摘は残る', () => {
+    const baseline = tree([issue('既存')])
+    const local = tree([])                              // 自分: 既存を確認済みにした
+    const remote = tree([issue('既存'), issue('相手が追加')]) // 相手: 取り込みで指摘が増えた
+    // 以前は一覧まるごと自分の側になり、相手の指摘が消えていた
+    expect(messages(mergeTreeChanges(baseline, local, remote))).toEqual(['相手が追加'])
+  })
+
+  it('自分が足した指摘は、相手が確認済みにした指摘を復活させずに加わる', () => {
+    const baseline = tree([issue('既存')])
+    const local = tree([issue('既存'), issue('自分が追加')])
+    const remote = tree([])
+    expect(messages(mergeTreeChanges(baseline, local, remote))).toEqual(['自分が追加'])
+  })
+
+  it('指摘に変更が無ければ、相手の一覧をそのまま使う', () => {
+    const baseline = tree([issue('既存')])
+    expect(messages(mergeTreeChanges(baseline, baseline, tree([issue('既存'), issue('相手')])))).toEqual(['既存', '相手'])
+  })
+})
+
+describe('旧形式の持ち越し（端末に残った下書き）', () => {
+  it('指摘の一覧まるごとの形でも読み込める', async () => {
+    const { applyTreeDelta } = await import('./mergeTreeChanges')
+    const legacy = {
+      people: { changed: [], deletedIds: [] }, families: { changed: [], deletedIds: [] }, registries: { changed: [], deletedIds: [] },
+      crossCheckIssues: [{ severity: 'warning' as const, code: 'x', message: '旧形式', personIds: [] }],
+    }
+    expect(applyTreeDelta({ people: [], families: [] }, legacy).crossCheckIssues?.map(i => i.message)).toEqual(['旧形式'])
+  })
+})

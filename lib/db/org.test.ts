@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-const mock = vi.hoisted(() => ({ getUser: vi.fn(), rpc: vi.fn(), from: vi.fn() }))
-vi.mock('../supabase/client', () => ({ getSupabaseBrowserClient: () => ({ auth: { getUser: mock.getUser }, rpc: mock.rpc, from: mock.from }) }))
-import { fetchOrgContext } from './org'
+const mock = vi.hoisted(() => ({ getUser: vi.fn(), rpc: vi.fn(), from: vi.fn(), signOut: vi.fn() }))
+vi.mock('../supabase/client', () => ({ getSupabaseBrowserClient: () => ({ auth: { getUser: mock.getUser, signOut: mock.signOut }, rpc: mock.rpc, from: mock.from }) }))
+import { fetchOrgContext, signOut } from './org'
+import { saveOfflineDraft, loadOfflineDraft } from '../offlineDraft'
 
 beforeEach(() => { vi.clearAllMocks() })
 describe('組織コンテキストの本人確認', () => {
@@ -26,5 +27,16 @@ describe('組織コンテキストの本人確認', () => {
     mock.getUser.mockResolvedValue({ data: { user: null } })
     expect(await fetchOrgContext()).toBeNull()
     expect(mock.from).not.toHaveBeenCalled()
+  })
+})
+
+describe('ログアウト', () => {
+  it('ログアウトを待つ間に自動保存が端末へ書き戻しても、終わったときには消えている', async () => {
+    const draft = { baselineVersion: 1, delta: { people: { changed: [], deletedIds: ['p'] }, families: { changed: [], deletedIds: [] }, registries: { changed: [], deletedIds: [] } }, savedAt: '' }
+    saveOfflineDraft('project', 'user', draft)
+    // サインアウトの通信中に、自動保存が送る前の持ち越しを書く
+    mock.signOut.mockImplementation(async () => { saveOfflineDraft('project', 'user', draft) })
+    await signOut()
+    expect(loadOfflineDraft('project', 'user')).toBeNull()
   })
 })

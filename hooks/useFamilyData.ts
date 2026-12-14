@@ -259,8 +259,10 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
   // 部分的な編集でも戸籍・照合情報を引き継ぐ。人物カードと指摘一覧は同じ
   // 再判定結果から作り直し、補正済みの警告だけが残ることを防ぐ。
   const pushEditedState = useCallback((changes: Partial<FamilyDataState>, label: string) => {
-    const next = { ...currentStateRef.current, ...changes }
-    pushState(toState(fromState(next)), label)
+    const next = toState(fromState({ ...currentStateRef.current, ...changes }))
+    pushState(next, label)
+    // 描画を待たずに最新へ。同じ瞬間に続けて操作されても（2回の追加など）前の操作を土台にする
+    currentStateRef.current = next
   }, [pushState, toState, fromState])
 
   /**
@@ -279,6 +281,9 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
    */
   const applyRemoteChange = useCallback((remote: FamilyTreeData, baseline: FamilyTreeData) => {
     const remoteDelta = computeTreeDelta(baseline, remote)
+    // 現在の地点は、描画を待たずに最新へ反映する。描画までの間に操作されると、
+    // 相手の変更が入る前の状態を土台に組み立て、それが保存されて相手の変更が消えていた
+    currentStateRef.current = toState(mergeTreeChanges(baseline, fromState(currentStateRef.current), remote))
     rebaseHistory((state, isCurrent) =>
       toState(
         isCurrent
@@ -332,21 +337,21 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
         versionRef.current
       )
       if (result.ok) {
-        setVersion(result.version)
-        baselineRef.current = result.data
-        // 保存の直前に他の人の変更が入っていた場合、実際に保存された内容は
-        // 手元と違う。画面を合わせないと、消えたはずの人物が残って見える。
-        // **画面を保存結果で置き換えてはいけない。**送信中に加えた編集が消え、
-        // 次の保存でも送られなくなる。保存結果の上に「送った後の編集」を重ね直す
-        if (result.mergedRemoteChanges) {
-          const rebased = toState(mergeTreeChanges(local, fromState(currentStateRef.current), result.data))
-          applyRemoteChange(result.data, local)
-          // 続けて送る保存は描画を待たずに走る。重ね直した状態を先に反映しておかないと、
-          // 相手の変更が入る前の状態を送り、**相手の変更を消してしまう**
-          currentStateRef.current = rebased
+        // 保存の応答より先に、もっと新しい版（自分の保存の上に相手が重ねたもの）を
+        // 受け取っていることがある。そのときは版数・baseline を古い方へ戻さない。
+        // 戻すと相手の版の内容が「自分の変更」に見え、次の保存で相手の編集を上書きしていた
+        if (result.version > versionRef.current) {
+          setVersion(result.version)
+          baselineRef.current = result.data
+          // 保存の直前に他の人の変更が入っていた場合、実際に保存された内容は
+          // 手元と違う。画面を合わせないと、消えたはずの人物が残って見える。
+          // **画面を保存結果で置き換えてはいけない。**送信中に加えた編集が消え、
+          // 次の保存でも送られなくなる。保存結果の上に「送った後の編集」を重ね直す
+          // （applyRemoteChange が現在の状態も描画を待たずに更新するため、続けて送る保存も最新から組み立てる）
+          if (result.mergedRemoteChanges) applyRemoteChange(result.data, local)
         }
         // 送った後の編集が残っていれば、持ち越しは消さない（続けて保存される）
-        const stillPending = !hasNoChanges(result.data, fromState(currentStateRef.current))
+        const stillPending = !hasNoChanges(baselineRef.current, fromState(currentStateRef.current))
         if (userId && !stillPending) clearOfflineDraft(projectId, userId)
         setSaveStatus(stillPending ? 'saving' : 'saved')
         setRestoredOfflineDraft(false)
@@ -372,6 +377,15 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
   // 失敗しても印が付いていればもう一度送る（要求を捨てて取りこぼさない）。
   const inflightSaveRef = useRef<Promise<SaveStatus> | null>(null)
   const saveAgainRef = useRef(false)
+  // 送信中に届いた他の人の保存（いちばん新しい版だけ）と、それを取り込む処理
+  const savingRef = useRef(false)
+  // 送り残しの続きを送る予約。画面を離れたら取り消す（離れた後に保存・端末への書き戻しを走らせない）
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
+  }, [])
+  const pendingRemoteRef = useRef<{ data: FamilyTreeData; version: number } | null>(null)
+  const receiveRemoteRef = useRef<(remote: { data: FamilyTreeData; version: number }) => void>(() => {})
   const persistRef = useRef<() => Promise<SaveStatus>>(async () => 'saved')
   persistRef.current = () => {
     if (inflightSaveRef.current) {
@@ -381,6 +395,8 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     }
     const run = (async () => {
       let status: SaveStatus = 'saved'
+      // 送信中の印。inflightSaveRef は送信の開始より後に入るため、それより先に立てる
+      savingRef.current = true
       try {
         let rounds = 0
         do {
@@ -392,12 +408,18 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
         } while (saveAgainRef.current && rounds < MAX_SAVE_ROUNDS)
       } finally {
         inflightSaveRef.current = null
+        savingRef.current = false
+        // 送信中に届いた他の人の保存を、自分の保存の結果が出てから取り込む（下の購読を参照）
+        const pending = pendingRemoteRef.current
+        pendingRemoteRef.current = null
+        if (pending) receiveRemoteRef.current(pending)
       }
       // 上限で区切ったときに送り残しがあれば、少し置いてから続きを送る。
       // ここで何もしないと、次の編集が来るまで送られず「保存中」のまま止まる
       if (saveAgainRef.current || status === 'saving') {
         saveAgainRef.current = false
-        setTimeout(() => { void persistRef.current() }, AUTOSAVE_DEBOUNCE_MS)
+        if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
+        retryTimerRef.current = setTimeout(() => { void persistRef.current() }, AUTOSAVE_DEBOUNCE_MS)
       }
       return status
     })()
@@ -490,7 +512,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
   useEffect(() => {
     if (isLoading) return
 
-    return subscribeTreeRevision(projectId, remote => {
+    receiveRemoteRef.current = remote => {
       // 自分の保存が返ってきた場合は何もしない（版数が進んでいないもの）
       if (remote.version <= versionRef.current) return
 
@@ -500,11 +522,29 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
       baselineRef.current = remote.data
       setVersion(remote.version)
       applyRemoteChange(remote.data, baseline)
+    }
+    return subscribeTreeRevision(projectId, remote => {
+      // 自分の保存の送信中は取り込まずに預かる。届いたのが自分の保存の折り返しだと、
+      // 応答の前には見分けられず、自分の変更を「相手の変更」として履歴の全地点に重ね、
+      // アンドゥが効かなくなっていた。保存の結果が出てから、版数で見分けて取り込む
+      if (savingRef.current) {
+        if (!pendingRemoteRef.current || remote.version > pendingRemoteRef.current.version) {
+          pendingRemoteRef.current = remote
+        }
+        return
+      }
+      receiveRemoteRef.current(remote)
     })
   }, [projectId, isLoading, applyRemoteChange, setVersion])
 
+  // ---- 編集の操作 ----
+  // どれも描画時の persons / families ではなく、呼ばれた時点の最新（currentStateRef）から組み立てる。
+  // 確認ダイアログを待つ間などに古い関数が呼ばれると、その間に取り込んだ他の人の保存を
+  // 古い状態で上書きし、それが「自分の変更」として保存されて相手の編集が消えていたため
+
   // 人物追加
   const addPerson = useCallback((personData: Partial<ProcessedPerson>) => {
+    const { persons, families } = currentStateRef.current
     const newPerson: ProcessedPerson = {
       id: generateId('person'),
       generation: 1,
@@ -537,10 +577,11 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
 
     const newPersons = [...persons, newPerson]
     pushEditedState({ persons: newPersons, families }, `${newPerson.displayName}を追加`)
-  }, [persons, families, pushEditedState])
+  }, [pushEditedState])
 
   // 人物更新
   const updatePerson = useCallback((id: string, updates: Partial<ProcessedPerson>) => {
+    const { persons, families } = currentStateRef.current
     const newPersons = persons.map(person => {
       if (person.id === id) {
         const updated = { ...person, ...updates }
@@ -556,10 +597,13 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     const updatedPerson = newPersons.find(p => p.id === id)
     const actionName = updatedPerson ? `${updatedPerson.displayName}を更新` : '人物を更新'
     pushEditedState({ persons: newPersons, families }, actionName)
-  }, [persons, families, pushEditedState])
+  }, [pushEditedState])
 
   // 人物削除
   const deletePerson = useCallback((id: string) => {
+    const { persons, families } = currentStateRef.current
+    const registries = currentStateRef.current.registries ?? EMPTY_REGISTRIES
+    const crossCheckIssues = currentStateRef.current.crossCheckIssues
     const personToDelete = persons.find(p => p.id === id)
     const newPersons = persons.filter(person => person.id !== id)
 
@@ -574,7 +618,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
       const parents = family.parents.filter(p => p.id !== id)
       const children = family.children.filter(c => c.id !== id)
       // 親が残らない、または親1人だけで子もいない「家族」は、関係を表せないので消す
-      if (parents.length === 0) return []
+      if (parents.length === 0) return !wasParent && children.length ? [{ ...family, children }] : []
       if (parents.length === 1 && children.length === 0) return []
 
       // 夫婦の片方を消したら、婚姻・離婚の日付は残った1人の家族には当てはまらない
@@ -620,11 +664,14 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
       },
       actionName
     )
-  }, [persons, families, registries, crossCheckIssues, pushEditedState])
+  }, [pushEditedState])
 
   // 人物の統合。取り込み時の名寄せは保守的に別人として残すため、
   // 婚姻改姓などをあとから人の判断でまとめられるようにする
   const mergePersons = useCallback((keepId: string, dropId: string) => {
+    const { persons, families } = currentStateRef.current
+    const registries = currentStateRef.current.registries ?? EMPTY_REGISTRIES
+    const crossCheckIssues = currentStateRef.current.crossCheckIssues
     const keep = persons.find(p => p.id === keepId)
     const drop = persons.find(p => p.id === dropId)
     if (!keep || !drop) return
@@ -639,7 +686,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
       },
       `${drop.displayName}を${keep.displayName}にまとめる`
     )
-  }, [persons, families, registries, crossCheckIssues, pushEditedState])
+  }, [pushEditedState])
 
   const mergeCandidates = useMemo(
     () => findMergeCandidates(persons, families),
@@ -654,6 +701,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     divorceDate?: string
     relationType: 'blood' | 'adoption'
   }) => {
+    const { persons, families } = currentStateRef.current
     const parents = familyData.parentIds
       .map(id => persons.find(p => p.id === id))
       .filter((p): p is ProcessedPerson => p !== undefined)
@@ -677,18 +725,20 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     const parentNames = parents.map(p => p.displayName).join('と')
     const actionName = parents.length > 1 ? `${parentNames}の関係を追加` : `${parentNames}の家族関係を追加`
     pushEditedState({ persons, families: newFamilies }, actionName)
-  }, [persons, families, pushEditedState])
+  }, [pushEditedState])
 
   // 家族関係更新
   const updateFamily = useCallback((id: string, updates: Partial<FamilyGroup>) => {
+    const { persons, families } = currentStateRef.current
     const newFamilies = families.map(family =>
       family.id === id ? { ...family, ...updates } : family
     )
     pushEditedState({ persons, families: newFamilies }, '家族関係を更新')
-  }, [persons, families, pushEditedState])
+  }, [pushEditedState])
 
   // 家族関係削除
   const deleteFamily = useCallback((id: string) => {
+    const { persons, families } = currentStateRef.current
     const familyToDelete = families.find(f => f.id === id)
     const newFamilies = families.filter(family => family.id !== id)
 
@@ -699,7 +749,7 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     }
 
     pushEditedState({ persons, families: newFamilies }, actionName)
-  }, [persons, families, pushEditedState])
+  }, [pushEditedState])
 
   // データの一括インポート（戸籍PDF解析結果やJSONファイルの読み込みに使用）
   // merge: 氏名・生没年による名寄せ付きで既存データへ統合（重複人物は単一ノードになる）
@@ -751,14 +801,18 @@ export function useFamilyData(projectId: string): UseFamilyDataReturn {
     const remaining = (state.crossCheckIssues ?? []).filter(value => canonicalJson(value) !== key)
     const data = toFamilyTreeData(state.persons, state.families, remaining, state.registries)
     const processed = processFamilyData(data)
-    pushState({ ...state, persons: processed.persons, families: processed.families, issues: processed.issues,
-      crossCheckIssues: remaining }, '原本を照合して指摘を確認済みにした')
+    const next = { ...state, persons: processed.persons, families: processed.families, issues: processed.issues,
+      crossCheckIssues: remaining }
+    pushState(next, '原本を照合して指摘を確認済みにした')
+    // ほかの編集の操作と同じく、描画を待たずに最新へ
+    currentStateRef.current = next
   }, [canEdit, pushState])
 
   // 現在のデータを可搬性のあるFamilyTreeData形式で取得（書き出し用）
+  // 依存に registries が無く、戸籍だけが変わった後（相手の保存など）は古い戸籍を書き出していた
   const exportFamilyTreeData = useCallback((): FamilyTreeData => {
     return toFamilyTreeData(persons, families, crossCheckIssues, registries)
-  }, [persons, families, crossCheckIssues])
+  }, [persons, families, crossCheckIssues, registries])
 
   // 人物検索
   const getPersonById = useCallback((id: string) => {

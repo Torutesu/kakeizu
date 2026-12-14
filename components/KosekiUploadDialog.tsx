@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -85,6 +85,14 @@ export function KosekiUploadDialog({
   const [isProcessing, setIsProcessing] = useState(false)
   const [isDone, setIsDone] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // 画面を離れたら進捗の照会を止める（ダイアログを閉じただけでは止めない。家系図の画面にいる間は
+  // 取り込みを続けるため）。止めないと離れた後も照会し続け、取り込み先の無い結果を知らせていた
+  const leaveRef = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    leaveRef.current = controller
+    return () => controller.abort()
+  }, [])
 
   const addFiles = useCallback((files: FileList | File[]) => {
     const accepted: QueuedFile[] = []
@@ -188,7 +196,9 @@ export function KosekiUploadDialog({
 
       indexes.forEach(index => updateQueueItem(index, { status: 'analyzing' }))
       // 束のどのファイルを指定しても、サーバー側が束ごとまとめて解析する
-      const result = await analyzeStoredKoseki(projectId, firstFileId as string, undefined, data => { if (data.people.length || data.families.length) onDataExtracted(data) })
+      const result = await analyzeStoredKoseki(projectId, firstFileId as string, undefined, data => { if (data.people.length || data.families.length) onDataExtracted(data) }, leaveRef.current?.signal)
+      // 画面を離れた（取り込み先が無い）。解析はサーバーで続き、戸籍一覧から再開できる
+      if (result.aborted) return false
       onFilesChanged()
 
       if (result.data) onDataExtracted(result.data)
